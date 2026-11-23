@@ -1,4 +1,4 @@
-import type { AgreementDetail, AuditEventView } from '../shared/index';
+import type { AgreementDetail, AuditEventType, AuditEventView } from '../shared/index';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMe } from '../auth/useAuth';
@@ -12,6 +12,7 @@ import {
   useAgreement,
   useAgreementActions,
 } from '../lib/agreements';
+import { Avatar, btn, btnDanger, btnPrimary, Card, ConfirmDialog, Icon } from './admin/ui';
 
 const ist = (iso: string) =>
   new Date(iso).toLocaleString('en-IN', {
@@ -19,26 +20,29 @@ const ist = (iso: string) =>
     dateStyle: 'medium',
     timeStyle: 'medium',
   }) + ' IST';
+const istShort = (iso: string) =>
+  new Date(iso).toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 
-const btn =
-  'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50';
-const btnPrimary =
-  'rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50';
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="rounded-lg border border-slate-200 bg-white p-4">
-      <h2 className="mb-3 font-semibold">{title}</h2>
-      {children}
-    </section>
-  );
-}
+const PACKAGE_LABEL = { VISA: 'Visa', TRAVEL: 'Travel', BOTH: 'Visa + Travel' } as const;
+const STEPS: [AuditEventType, string][] = [
+  ['CREATED', 'Created'],
+  ['MESSAGE_SENT', 'Link sent'],
+  ['OPENED', 'Opened'],
+  ['OTP_VERIFIED', 'OTP verified'],
+  ['SIGNED', 'Signed'],
+];
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div>
+    <div className="min-w-0 space-y-1">
       <dt className="text-xs text-slate-500">{label}</dt>
-      <dd className="break-words">{children}</dd>
+      <dd className="font-medium break-words">{children}</dd>
     </div>
   );
 }
@@ -55,38 +59,69 @@ export function AgreementDetailPage() {
     );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4">
-      <Link to="/" className="text-sm text-brand-600 underline">
-        ← Agreements
+    <div className="mx-auto max-w-6xl space-y-5">
+      <Link
+        to="/"
+        className="inline-flex items-center gap-1 text-[13px] font-semibold text-slate-600 no-underline hover:text-slate-900"
+      >
+        <Icon name="back" size={16} />
+        Agreements
       </Link>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">{a.customerName}</h1>
-        <StatusBadge status={a.status} />
-        <span className="font-mono text-xs text-slate-500">{a.id}</span>
-      </div>
+
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <Avatar name={a.customerName} size="lg" />
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-[26px] font-bold">{a.customerName}</h1>
+              <StatusBadge status={a.status} />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[13px] text-slate-600">
+              <span>
+                {PACKAGE_LABEL[a.packageType]} · {a.destination}
+              </span>
+              <span aria-hidden="true">·</span>
+              <CopyId id={a.id} />
+            </div>
+          </div>
+        </div>
+        {!a.purgedAt && (
+          <a href={evidenceBundleHref(a.id)} download className={`${btnPrimary} h-10`}>
+            <Icon name="download" size={17} />
+            Evidence bundle (ZIP)
+          </a>
+        )}
+      </header>
 
       {a.purgedAt && (
-        <p role="status" className="rounded-lg bg-slate-200 p-3 text-sm">
+        <p role="status" className="rounded-xl bg-slate-200 p-4 text-sm">
           Personal data, files and the audit trail were purged on {ist(a.purgedAt)}. This record is
           kept only to show the agreement existed.
         </p>
       )}
       {a.retentionDueAt && !a.purgedAt && (
-        <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+        <p role="status" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
           Past its retention period since {ist(a.retentionDueAt)}. An admin can purge it.
         </p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
+      {!a.purgedAt && <Progress a={a} />}
+
+      <div className="grid items-start gap-5 xl:grid-cols-3">
+        <div className="space-y-5 xl:col-span-2">
           <Details a={a} />
           <Documents a={a} />
           <Video a={a} />
           <Timeline events={a.events} />
         </div>
-        <div className="space-y-4">
+        <div className="space-y-5">
           <Actions a={a} />
           {!a.purgedAt && <Evidence a={a} />}
+          {a.notes && (
+            <Card title="Notes">
+              <p className="leading-relaxed text-slate-600">{a.notes}</p>
+            </Card>
+          )}
           <Purge a={a} />
         </div>
       </div>
@@ -94,20 +129,83 @@ export function AgreementDetailPage() {
   );
 }
 
+function CopyId({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="inline-flex items-center gap-1">
+      <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">{id}</code>
+      <button
+        type="button"
+        aria-label={copied ? 'Copied' : 'Copy agreement ID'}
+        title={copied ? 'Copied' : 'Copy agreement ID'}
+        onClick={() => navigator.clipboard?.writeText(id).then(() => setCopied(true))}
+        className="flex size-7 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100"
+      >
+        <Icon name={copied ? 'check' : 'copy'} size={15} />
+      </button>
+    </span>
+  );
+}
+
+const RANK: Partial<Record<AgreementDetail['status'], number>> = {
+  SENT: 1,
+  OPENED: 2,
+  VERIFIED: 3,
+  SIGNED: 4,
+};
+
+function Progress({ a }: { a: AgreementDetail }) {
+  return (
+    <section
+      aria-label="Signing progress"
+      className="rounded-[14px] border border-slate-200 bg-white px-6 py-5"
+    >
+      <ol className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+        {STEPS.map(([type, label], i) => {
+          // The status covers steps whose event is missing (demo data, or an expired/failed send).
+          const event = a.events.find((x) => x.type === type);
+          const done = !!event || i === 0 || (RANK[a.status] ?? 0) >= i;
+          const at = event?.createdAt ?? (i === 0 ? a.createdAt : i === 4 ? a.signedAt : null);
+          const e = done ? { createdAt: at } : null;
+          return (
+            <li key={type} className="space-y-2">
+              <span className="flex items-center gap-2">
+                <span
+                  className={`flex size-6 shrink-0 items-center justify-center rounded-full ${
+                    e ? 'bg-green-600 text-white' : 'border-2 border-slate-300 bg-white'
+                  }`}
+                >
+                  {e && <Icon name="check" size={14} />}
+                </span>
+                <span className={`h-0.5 grow rounded ${e ? 'bg-green-200' : 'bg-slate-200'}`} />
+              </span>
+              <span className={`block font-semibold ${e ? '' : 'text-slate-500'}`}>{label}</span>
+              <span className="block text-xs text-slate-500">
+                {e ? (e.createdAt ? istShort(e.createdAt) : 'Done') : 'Not yet'}
+                {e && <span className="sr-only"> (done)</span>}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
 function Details({ a }: { a: AgreementDetail }) {
   return (
-    <Section title="Customer and package">
-      <dl className="grid gap-3 sm:grid-cols-2">
+    <Card title="Customer and package">
+      <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-3">
         <Field label="Mobile">{a.customerPhone}</Field>
         <Field label="Email">{a.customerEmail ?? '—'}</Field>
         <Field label="Package">
-          {a.packageType} · {a.destination}
+          {PACKAGE_LABEL[a.packageType]} · {a.destination}
         </Field>
         <Field label="Price">
           {a.currency} {Number(a.price).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
         </Field>
         <Field label="Template">v{a.templateVersion}</Field>
-        <Field label="Consent wording version">{a.consentTextVersion ?? '—'}</Field>
+        <Field label="Consent wording">{a.consentTextVersion ?? '—'}</Field>
         <Field label="Created">
           {ist(a.createdAt)} by {a.createdBy.name}
         </Field>
@@ -115,9 +213,8 @@ function Details({ a }: { a: AgreementDetail }) {
           <Field label="Link expires">{a.tokenExpiresAt ? ist(a.tokenExpiresAt) : '—'}</Field>
         )}
         <Field label="Signed">{a.signedAt ? ist(a.signedAt) : '—'}</Field>
-        {a.notes && <Field label="Notes">{a.notes}</Field>}
       </dl>
-    </Section>
+    </Card>
   );
 }
 
@@ -130,25 +227,43 @@ function Documents({ a }: { a: AgreementDetail }) {
   const download = (which: 'original' | 'signed') =>
     run(async () => void (window.location.href = (await getPdfUrl(a.id, which, true)).url));
 
+  const doc = (which: 'original' | 'signed', title: string, meta: string) => (
+    <div className="flex items-center gap-3.5 rounded-[10px] border border-slate-200 p-3.5">
+      <span
+        aria-hidden="true"
+        className={`flex h-12 w-10 shrink-0 items-center justify-center rounded-md text-[11px] font-bold ${
+          which === 'signed' ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-slate-600'
+        }`}
+      >
+        PDF
+      </span>
+      <div className="min-w-0 grow">
+        <p className="font-semibold">{title}</p>
+        <p className="truncate text-xs text-slate-500">{meta}</p>
+      </div>
+      <button className={btn} onClick={view(which)}>
+        View
+      </button>
+      <button
+        className={`${btn} px-2.5`}
+        onClick={download(which)}
+        aria-label={`Download ${title.toLowerCase()}`}
+      >
+        <Icon name="download" size={16} />
+      </button>
+    </div>
+  );
+
   return (
-    <Section title="Documents">
-      <div className="flex flex-wrap gap-2">
-        {a.signedPdfSha256 && (
-          <>
-            <button className={btnPrimary} onClick={view('signed')}>
-              View signed PDF
-            </button>
-            <button className={btn} onClick={download('signed')}>
-              Download signed PDF
-            </button>
-          </>
-        )}
-        <button className={btn} onClick={view('original')}>
-          View original PDF
-        </button>
-        <button className={btn} onClick={download('original')}>
-          Download original
-        </button>
+    <Card title="Documents">
+      <div className="space-y-2.5">
+        {a.signedPdfSha256 &&
+          doc(
+            'signed',
+            'Signed agreement',
+            `${a.signedAt ? `Signed ${ist(a.signedAt)} · ` : ''}SHA-256 ${a.signedPdfSha256.slice(0, 6)}…${a.signedPdfSha256.slice(-6)}`,
+          )}
+        {doc('original', 'Original agreement', `Template v${a.templateVersion}`)}
       </div>
       {error && (
         <p role="alert" className="mt-2 text-sm text-red-700">
@@ -160,10 +275,10 @@ function Documents({ a }: { a: AgreementDetail }) {
           key={viewing.url}
           src={viewing.url}
           title={`${viewing.which} PDF`}
-          className="mt-3 h-[75vh] w-full rounded border border-slate-200"
+          className="mt-3 h-[75vh] w-full rounded-[10px] border border-slate-200"
         />
       )}
-    </Section>
+    </Card>
   );
 }
 
@@ -172,72 +287,97 @@ function Video({ a }: { a: AgreementDetail }) {
   const [error, setError] = useState('');
   if (!a.hasVideo) {
     return (
-      <Section title="Confirmation video">
+      <Card title="Confirmation video">
         <p className="text-slate-600">No video recorded yet.</p>
-      </Section>
+      </Card>
     );
   }
   return (
-    <Section title="Confirmation video">
-      <p className="mb-2 text-sm text-slate-600">
-        {a.videoDurationSec?.toFixed(1)} s · {a.videoMimeType?.split(';')[0]} · Viewing is recorded
-        in the access log.
-      </p>
+    <Card
+      title="Confirmation video"
+      aside={`${a.videoDurationSec?.toFixed(1)} s · ${a.videoMimeType?.split(';')[0]}`}
+    >
       {url ? (
-        <video src={url} controls playsInline className="max-h-[60vh] w-full rounded bg-black" />
+        <video src={url} controls playsInline className="max-h-[60vh] w-full rounded-xl bg-black" />
       ) : (
-        <button
-          className={btnPrimary}
-          onClick={() =>
-            getVideoUrl(a.id).then(
-              (r) => setUrl(r.url),
-              (e: Error) => setError(e.message),
-            )
-          }
-        >
-          Play video
-        </button>
+        <div className="flex aspect-video items-center justify-center rounded-xl bg-slate-900">
+          <button
+            type="button"
+            aria-label="Play confirmation video"
+            className="flex size-16 items-center justify-center rounded-full bg-white text-slate-900 hover:scale-105"
+            onClick={() =>
+              getVideoUrl(a.id).then(
+                (r) => setUrl(r.url),
+                (e: Error) => setError(e.message),
+              )
+            }
+          >
+            <Icon name="play" size={24} />
+          </button>
+        </div>
       )}
+      <p className="mt-3 flex items-center gap-2 text-[13px] text-slate-600">
+        <Icon name="eye" size={16} />
+        Playing the video is recorded in the access log under your name.
+      </p>
       {error && (
         <p role="alert" className="mt-2 text-sm text-red-700">
           {error}
         </p>
       )}
-    </Section>
+    </Card>
   );
 }
 
+const dotFor = (t: string) =>
+  t === 'SIGNED'
+    ? 'bg-green-600 ring-green-100'
+    : t.endsWith('_FAILED')
+      ? 'bg-red-600 ring-red-100'
+      : t === 'CANCELLED' || t === 'EXPIRED'
+        ? 'bg-orange-600 ring-orange-100'
+        : 'bg-slate-400 ring-slate-100';
+
 function Timeline({ events }: { events: AuditEventView[] }) {
   return (
-    <Section title="Timeline">
-      <ol className="space-y-3">
+    <Card title="Audit timeline" aside="All times IST · hash-chained">
+      <ol>
         {events.map((e) => (
-          <li key={e.id} className="border-l-2 border-slate-300 pl-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="font-medium">{EVENT_LABEL[e.type] ?? e.type}</span>
-              <time className="text-xs text-slate-500" dateTime={e.createdAt}>
-                {ist(e.createdAt)}
-              </time>
+          <li key={e.id} className="flex gap-3.5">
+            <span className="flex flex-col items-center">
+              <span className={`mt-1.5 size-2.5 rounded-full ring-4 ${dotFor(e.type)}`} />
+              <span className="my-1.5 w-0.5 grow bg-slate-100" />
+            </span>
+            <div className="min-w-0 grow pb-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="font-semibold">{EVENT_LABEL[e.type] ?? e.type}</span>
+                <time className="text-xs text-slate-500 tabular-nums" dateTime={e.createdAt}>
+                  {ist(e.createdAt)}
+                </time>
+              </div>
+              {(e.ip || e.userAgent) && (
+                <p
+                  className="truncate font-mono text-xs text-slate-500"
+                  title={e.userAgent ?? undefined}
+                >
+                  {[e.ip, e.userAgent].filter(Boolean).join(' · ')}
+                </p>
+              )}
+              <details className="text-xs">
+                <summary className="cursor-pointer text-slate-500">Details</summary>
+                <pre className="mt-1 overflow-x-auto rounded bg-slate-50 p-2">
+                  {JSON.stringify(
+                    { seq: e.seq, metadata: e.metadata, device: e.deviceInfo, hash: e.hash },
+                    null,
+                    2,
+                  )}
+                </pre>
+              </details>
             </div>
-            {(e.ip || e.userAgent) && (
-              <p className="truncate text-xs text-slate-500" title={e.userAgent ?? undefined}>
-                {[e.ip, e.userAgent].filter(Boolean).join(' · ')}
-              </p>
-            )}
-            <details className="text-xs">
-              <summary className="cursor-pointer text-slate-500">Details</summary>
-              <pre className="mt-1 overflow-x-auto rounded bg-slate-50 p-2">
-                {JSON.stringify(
-                  { seq: e.seq, metadata: e.metadata, device: e.deviceInfo, hash: e.hash },
-                  null,
-                  2,
-                )}
-              </pre>
-            </details>
           </li>
         ))}
       </ol>
-    </Section>
+    </Card>
   );
 }
 
@@ -245,21 +385,27 @@ function Actions({ a }: { a: AgreementDetail }) {
   const { cancel, extend, resend } = useAgreementActions(a.id);
   const { data: me } = useMe();
   const [hours, setHours] = useState(72);
+  const [asking, setAsking] = useState<'resend' | 'cancel' | null>(null);
   const open = a.status !== 'SIGNED' && a.status !== 'CANCELLED';
   const busy = cancel.isPending || extend.isPending || resend.isPending;
   const err = cancel.error ?? extend.error ?? resend.error;
 
   if (!open || a.purgedAt) return null;
   return (
-    <Section title="Actions">
+    <Card title="Signing link">
       <div className="space-y-3">
+        {a.tokenExpiresAt && (
+          <p className="flex items-center gap-2 rounded-[10px] bg-orange-50 p-3 text-sm text-orange-900">
+            <Icon name="clock" />
+            Expires {ist(a.tokenExpiresAt)}
+          </p>
+        )}
         <button
-          className={`${btnPrimary} w-full`}
+          className={`${btnPrimary} h-10 w-full`}
           disabled={busy}
-          onClick={() =>
-            window.confirm('Send a new link? The old link will stop working.') && resend.mutate()
-          }
+          onClick={() => setAsking('resend')}
         >
+          <Icon name="send" size={17} />
           Resend link by email
         </button>
         {resend.data && !resend.data.sent && (
@@ -275,7 +421,7 @@ function Actions({ a }: { a: AgreementDetail }) {
             id="extend-hours"
             value={hours}
             onChange={(e) => setHours(Number(e.target.value))}
-            className="flex-1 rounded-lg border border-slate-300 px-2 py-2 text-sm"
+            className="min-w-0 flex-1 rounded-[10px] border border-slate-300 bg-white px-2 py-2 text-sm"
           >
             {[24, 48, 72, 168].map((h) => (
               <option key={h} value={h}>
@@ -289,16 +435,11 @@ function Actions({ a }: { a: AgreementDetail }) {
         </div>
         {me?.role === 'ADMIN' && (
           <button
-            className={`${btn} w-full border-red-300 text-red-700`}
+            className={`${btnDanger} w-full`}
             disabled={busy}
-            onClick={() => {
-              const reason = window.prompt(
-                'Cancel this agreement? The customer will no longer be able to sign.\n\nReason (optional):',
-              );
-              if (reason !== null) cancel.mutate(reason.trim() || undefined);
-            }}
+            onClick={() => setAsking('cancel')}
           >
-            Cancel agreement
+            Cancel agreement…
           </button>
         )}
         {err && (
@@ -307,53 +448,89 @@ function Actions({ a }: { a: AgreementDetail }) {
           </p>
         )}
       </div>
-    </Section>
+      <ConfirmDialog
+        open={asking === 'resend'}
+        title="Send a new link?"
+        body="The customer gets a fresh link by email. The old link stops working."
+        confirmLabel="Send new link"
+        onConfirm={() => resend.mutate()}
+        onClose={() => setAsking(null)}
+      />
+      <ConfirmDialog
+        open={asking === 'cancel'}
+        danger
+        title="Cancel this agreement?"
+        body="The customer will no longer be able to sign. This cannot be undone."
+        askReason="Reason (optional)"
+        confirmLabel="Cancel agreement"
+        onConfirm={(reason) => cancel.mutate(reason || undefined)}
+        onClose={() => setAsking(null)}
+      />
+    </Card>
   );
 }
 
 function Evidence({ a }: { a: AgreementDetail }) {
   const { verify } = useAgreementActions(a.id);
+  const v = verify.data;
   return (
-    <Section title="Evidence">
-      <div className="space-y-3">
-        <a href={evidenceBundleHref(a.id)} download className={`${btnPrimary} block text-center`}>
-          Download evidence bundle (ZIP)
-        </a>
+    <Card title="Evidence integrity">
+      <div className="space-y-3.5">
+        {v && (
+          <div
+            role="status"
+            className={`flex gap-3 rounded-[10px] p-3.5 ${v.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}
+          >
+            <Icon name={v.ok ? 'shield' : 'alert'} size={22} />
+            <span>
+              <span className="block font-bold">
+                {v.ok
+                  ? `All ${v.checks.length} checks passed`
+                  : `Integrity check FAILED (${v.checks.filter((c) => !c.ok).length} of ${v.checks.length})`}
+              </span>
+              <span className="block text-xs">Checked {ist(v.checkedAt)}</span>
+            </span>
+          </div>
+        )}
+        {v && (
+          <ul className="space-y-2.5">
+            {v.checks.map((c) => (
+              <li key={c.name} className="flex gap-2.5 text-[13px]">
+                <span className={c.ok ? 'text-green-600' : 'text-red-600'}>
+                  <Icon name={c.ok ? 'check' : 'alert'} size={16} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-medium">
+                    {c.name}
+                    <span className="sr-only">{c.ok ? ': passed' : ': failed'}</span>
+                  </span>
+                  <span className="block font-mono text-[11px] break-all text-slate-500">
+                    {c.detail}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!v && (
+          <p className="text-sm text-slate-600">
+            Re-hashes the PDFs and video and walks the audit chain to prove nothing was changed.
+          </p>
+        )}
         <button
-          className={`${btn} w-full`}
+          className={`${btn} h-10 w-full`}
           disabled={verify.isPending}
           onClick={() => verify.mutate()}
         >
-          {verify.isPending ? 'Checking…' : 'Verify integrity'}
+          {verify.isPending ? 'Checking…' : v ? 'Run check again' : 'Verify integrity'}
         </button>
         {verify.isError && (
           <p role="alert" className="text-sm text-red-700">
             {verify.error.message}
           </p>
         )}
-        {verify.data && (
-          <div
-            role="status"
-            className={`rounded-lg p-3 text-sm ${verify.data.ok ? 'bg-green-50' : 'bg-red-50'}`}
-          >
-            <p className={`font-semibold ${verify.data.ok ? 'text-green-800' : 'text-red-800'}`}>
-              {verify.data.ok ? '✓ All checks passed' : '✗ Integrity check FAILED'}
-            </p>
-            <ul className="mt-2 space-y-2">
-              {verify.data.checks.map((c) => (
-                <li key={c.name}>
-                  <span className={c.ok ? 'text-green-800' : 'text-red-800'}>
-                    {c.ok ? '✓' : '✗'} {c.name}
-                  </span>
-                  <p className="text-xs break-all text-slate-600">{c.detail}</p>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-2 text-xs text-slate-500">Checked {ist(verify.data.checkedAt)}</p>
-          </div>
-        )}
       </div>
-    </Section>
+    </Card>
   );
 }
 
@@ -362,32 +539,43 @@ function Purge({ a }: { a: AgreementDetail }) {
   const { data: me } = useMe();
   const purge = usePurge();
   const navigate = useNavigate();
+  const [asking, setAsking] = useState(false);
   const closed = a.status === 'SIGNED' || a.status === 'EXPIRED' || a.status === 'CANCELLED';
   if (me?.role !== 'ADMIN' || a.purgedAt || !closed) return null;
   return (
-    <Section title="Delete personal data">
-      <p className="mb-3 text-sm text-slate-600">
-        For a customer's deletion request or after the retention period. Deletes the PDFs, video,
-        audit trail and customer details. Cannot be undone.
-      </p>
+    <section className="space-y-3 rounded-[14px] border border-red-200 bg-white p-5">
+      <h2 className="text-base font-bold text-red-800">Danger zone</h2>
+      <div className="space-y-1">
+        <p className="font-semibold">Delete personal data</p>
+        <p className="text-[13px] leading-relaxed text-slate-600">
+          For a deletion request or after the retention period. Removes PDFs, video, audit trail and
+          customer details. This cannot be undone.
+        </p>
+      </div>
       <button
-        className={`${btn} w-full border-red-300 text-red-700`}
+        className={`${btnDanger} h-10 w-full`}
         disabled={purge.isPending}
-        onClick={() => {
-          const typed = window.prompt(
-            `This cannot be undone. Type the agreement ID to confirm:\n${a.id}`,
-          );
-          if (typed !== null)
-            purge.mutate({ id: a.id, confirmId: typed.trim() }, { onSuccess: () => navigate(0) });
-        }}
+        onClick={() => setAsking(true)}
       >
-        Purge…
+        Purge personal data…
       </button>
       {purge.error && (
-        <p role="alert" className="mt-2 text-sm text-red-700">
+        <p role="alert" className="text-sm text-red-700">
           {purge.error.message}
         </p>
       )}
-    </Section>
+      <ConfirmDialog
+        open={asking}
+        danger
+        title={`Purge ${a.customerName}'s data?`}
+        body="Deletes the PDFs, video, audit trail and customer details. A record that the purge happened is kept in the access log."
+        expect={a.id}
+        confirmLabel="Purge permanently"
+        onConfirm={(typed) =>
+          purge.mutate({ id: a.id, confirmId: typed }, { onSuccess: () => navigate(0) })
+        }
+        onClose={() => setAsking(false)}
+      />
+    </section>
   );
 }

@@ -1,10 +1,36 @@
 import { AgreementStatus, PackageType, type ListAgreementsQuery } from '../shared/index';
 import { Link, useSearchParams } from 'react-router';
-import { StatusBadge } from '../components/StatusBadge';
+import { SigningProgress, StatusBadge } from '../components/StatusBadge';
 import { useAgreements } from '../lib/agreements';
+import { Avatar, btn, btnPrimary, Icon, Page, th, td } from './admin/ui';
 
-const fmt = (iso: string) =>
-  new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { dateStyle: 'medium' });
+
+const PACKAGE_LABEL: Record<PackageType, string> = {
+  VISA: 'Visa',
+  TRAVEL: 'Travel',
+  BOTH: 'Visa + Travel',
+};
+const STEP_LABEL: Record<AgreementStatus, string> = {
+  DRAFT: 'Not sent',
+  SENT: 'Link sent',
+  OPENED: 'Opened link',
+  VERIFIED: 'OTP verified · signing',
+  SIGNED: 'Complete',
+  EXPIRED: 'Link expired',
+  CANCELLED: 'Cancelled',
+};
+const TABS: [AgreementStatus | '', string][] = [
+  ['', 'All'],
+  ['SENT', 'Sent'],
+  ['OPENED', 'Opened'],
+  ['VERIFIED', 'Verified'],
+  ['SIGNED', 'Signed'],
+  ['EXPIRED', 'Expired'],
+  ['CANCELLED', 'Cancelled'],
+];
+const field =
+  'flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-600';
 
 export function AgreementsPage() {
   const [params, setParams] = useSearchParams();
@@ -18,6 +44,7 @@ export function AgreementsPage() {
   };
   const { data, isLoading, isError, isFetching } = useAgreements(query);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const filtered = !!(query.q || query.packageType || query.from || query.to);
 
   const update = (next: Record<string, string | undefined>) => {
     const p = new URLSearchParams(params);
@@ -29,160 +56,229 @@ export function AgreementsPage() {
   };
 
   return (
-    <section className="mx-auto max-w-6xl">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">Agreements</h1>
-        <Link
-          to="/agreements/new"
-          className="rounded-lg bg-brand-600 px-4 py-2.5 font-medium text-white hover:bg-brand-700"
-        >
+    <Page
+      title="Agreements"
+      description="Every agreement your team has sent, and where each customer is in signing."
+      actions={
+        <Link to="/agreements/new" className={`${btnPrimary} h-[42px]`}>
+          <Icon name="plus" />
           New agreement
         </Link>
-      </div>
-
-      <form
-        className="mb-4 flex flex-wrap gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const q = new FormData(e.currentTarget).get('q') as string;
-          update({ q: q.trim() || undefined, page: undefined });
-        }}
+      }
+    >
+      <section
+        aria-label="Agreement list"
+        className="overflow-hidden rounded-[14px] border border-slate-200 bg-white"
       >
-        <label htmlFor="q" className="sr-only">
-          Search
-        </label>
-        <input
-          id="q"
-          name="q"
-          defaultValue={query.q}
-          placeholder="Name, phone or agreement ID"
-          className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2"
-        />
-        <label htmlFor="status" className="sr-only">
-          Status
-        </label>
-        <select
-          id="status"
-          value={query.status ?? ''}
-          onChange={(e) => update({ status: e.target.value, page: undefined })}
-          className="rounded-lg border border-slate-300 px-3 py-2"
+        <nav
+          aria-label="Filter by status"
+          className="flex gap-1 overflow-x-auto border-b border-slate-200 px-3 pt-2"
         >
-          <option value="">All statuses</option>
-          {AgreementStatus.options.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-        <label htmlFor="packageType" className="sr-only">
-          Package
-        </label>
-        <select
-          id="packageType"
-          value={query.packageType ?? ''}
-          onChange={(e) => update({ packageType: e.target.value, page: undefined })}
-          className="rounded-lg border border-slate-300 px-3 py-2"
-        >
-          <option value="">All packages</option>
-          {PackageType.options.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-        </select>
-        <label className="flex items-center gap-1 text-sm text-slate-600">
-          From
-          <input
-            type="date"
-            value={query.from ?? ''}
-            onChange={(e) => update({ from: e.target.value, page: undefined })}
-            className="rounded-lg border border-slate-300 px-2 py-2"
-          />
-        </label>
-        <label className="flex items-center gap-1 text-sm text-slate-600">
-          To
-          <input
-            type="date"
-            value={query.to ?? ''}
-            onChange={(e) => update({ to: e.target.value, page: undefined })}
-            className="rounded-lg border border-slate-300 px-2 py-2"
-          />
-        </label>
-        <button type="submit" className="rounded-lg border border-slate-300 bg-white px-4 py-2">
-          Search
-        </button>
-      </form>
-
-      {isLoading ? (
-        <p className="text-slate-600">Loading…</p>
-      ) : isError ? (
-        <p role="alert" className="text-red-700">
-          Could not load agreements.
-        </p>
-      ) : data!.items.length === 0 ? (
-        <p className="text-slate-600">No agreements found.</p>
-      ) : (
-        <div
-          className={`overflow-x-auto rounded-lg border border-slate-200 bg-white ${isFetching ? 'opacity-70' : ''}`}
-        >
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
-              <tr>
-                <th className="px-3 py-2 font-medium">Customer</th>
-                <th className="px-3 py-2 font-medium">Phone</th>
-                <th className="px-3 py-2 font-medium">Package</th>
-                <th className="px-3 py-2 font-medium">Status</th>
-                <th className="px-3 py-2 font-medium">Created</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data!.items.map((a) => (
-                <tr key={a.id} className="border-b border-slate-100 last:border-0">
-                  <td className="px-3 py-2">
-                    <Link
-                      to={`/agreements/${a.id}`}
-                      className="font-medium text-brand-600 underline"
-                    >
-                      {a.customerName}
-                    </Link>
-                    <div className="font-mono text-xs text-slate-500">{a.id}</div>
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap">{a.customerPhone}</td>
-                  <td className="px-3 py-2">
-                    {a.packageType} · {a.destination}
-                  </td>
-                  <td className="px-3 py-2">
-                    <StatusBadge status={a.status} />
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap">{fmt(a.createdAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {data && data.total > data.pageSize && (
-        <nav aria-label="Pagination" className="mt-4 flex items-center gap-3 text-sm">
-          <button
-            disabled={data.page <= 1}
-            onClick={() => update({ page: String(data.page - 1) })}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 disabled:opacity-50"
-          >
-            Previous
-          </button>
-          <span>
-            Page {data.page} of {pages}
-          </span>
-          <button
-            disabled={data.page >= pages}
-            onClick={() => update({ page: String(data.page + 1) })}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 disabled:opacity-50"
-          >
-            Next
-          </button>
+          {TABS.map(([s, label]) => {
+            const on = (query.status ?? '') === s;
+            return (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={on}
+                onClick={() => update({ status: s, page: undefined })}
+                className={`border-b-2 px-3 py-2.5 text-sm whitespace-nowrap ${
+                  on
+                    ? 'border-brand-600 font-semibold text-slate-900'
+                    : 'border-transparent font-medium text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {label}
+                {on && data && (
+                  <span className="ml-1.5 font-medium text-slate-500">{data.total}</span>
+                )}
+              </button>
+            );
+          })}
         </nav>
-      )}
-    </section>
+
+        <form
+          className="flex flex-wrap gap-2.5 border-b border-slate-200 bg-slate-50/60 px-4 py-3.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = new FormData(e.currentTarget).get('q') as string;
+            update({ q: q.trim() || undefined, page: undefined });
+          }}
+        >
+          <label className={`${field} min-w-56 flex-1 text-slate-500`}>
+            <Icon name="search" size={16} />
+            <span className="sr-only">Search</span>
+            <input
+              id="q"
+              name="q"
+              type="search"
+              defaultValue={query.q}
+              placeholder="Name, phone or agreement ID"
+              className="min-w-0 grow bg-transparent text-slate-900 outline-none"
+            />
+          </label>
+          <label className={field}>
+            Package
+            <select
+              value={query.packageType ?? ''}
+              onChange={(e) => update({ packageType: e.target.value, page: undefined })}
+              className="bg-transparent font-semibold text-slate-900"
+            >
+              <option value="">All</option>
+              {PackageType.options.map((p) => (
+                <option key={p} value={p}>
+                  {PACKAGE_LABEL[p]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={field}>
+            From
+            <input
+              type="date"
+              value={query.from ?? ''}
+              onChange={(e) => update({ from: e.target.value, page: undefined })}
+              className="bg-transparent font-semibold text-slate-900"
+            />
+          </label>
+          <label className={field}>
+            To
+            <input
+              type="date"
+              value={query.to ?? ''}
+              onChange={(e) => update({ to: e.target.value, page: undefined })}
+              className="bg-transparent font-semibold text-slate-900"
+            />
+          </label>
+          {filtered && (
+            <button
+              type="button"
+              onClick={() =>
+                update({
+                  q: undefined,
+                  packageType: undefined,
+                  from: undefined,
+                  to: undefined,
+                  page: undefined,
+                })
+              }
+              className="h-10 px-2 text-sm font-semibold text-brand-700 hover:text-brand-800"
+            >
+              Clear filters
+            </button>
+          )}
+        </form>
+
+        {isLoading ? (
+          <p className="px-4 py-10 text-center text-slate-600">Loading…</p>
+        ) : isError ? (
+          <p role="alert" className="px-4 py-10 text-center text-red-700">
+            Could not load agreements.
+          </p>
+        ) : data!.items.length === 0 ? (
+          <div className="space-y-3 px-4 py-14 text-center">
+            <p className="font-semibold">No agreements found</p>
+            <p className="text-sm text-slate-600">
+              {filtered || query.status
+                ? 'Try clearing the filters.'
+                : 'Create the first one to get started.'}
+            </p>
+          </div>
+        ) : (
+          <div className={`overflow-x-auto ${isFetching ? 'opacity-70' : ''}`}>
+            <table className="w-full min-w-[820px] text-left text-sm">
+              <thead>
+                <tr>
+                  <th scope="col" className={th}>
+                    Customer
+                  </th>
+                  <th scope="col" className={th}>
+                    Package
+                  </th>
+                  <th scope="col" className={th}>
+                    Progress
+                  </th>
+                  <th scope="col" className={th}>
+                    Status
+                  </th>
+                  <th scope="col" className={th}>
+                    Created
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {data!.items.map((a) => (
+                  <tr key={a.id} className="hover:bg-slate-50/70">
+                    <td className={td}>
+                      <Link
+                        to={`/agreements/${a.id}`}
+                        className="flex items-center gap-3 text-slate-900 no-underline"
+                      >
+                        <Avatar name={a.customerName} />
+                        <span className="flex min-w-0 flex-col">
+                          <span className="font-semibold hover:text-brand-700">
+                            {a.customerName}
+                          </span>
+                          <span className="text-xs text-slate-500">{a.customerPhone}</span>
+                        </span>
+                      </Link>
+                    </td>
+                    <td className={td}>
+                      <span className="flex flex-col">
+                        <span className="font-medium">{PACKAGE_LABEL[a.packageType]}</span>
+                        <span className="text-xs text-slate-500">{a.destination}</span>
+                      </span>
+                    </td>
+                    <td className={td}>
+                      <span className="flex flex-col gap-1.5">
+                        <SigningProgress status={a.status} />
+                        <span className="text-xs text-slate-600">{STEP_LABEL[a.status]}</span>
+                      </span>
+                    </td>
+                    <td className={td}>
+                      <StatusBadge status={a.status} />
+                    </td>
+                    <td className={`${td} whitespace-nowrap`}>{fmt(a.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {data && data.total > 0 && (
+          <nav
+            aria-label="Pagination"
+            className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-[13px] text-slate-600"
+          >
+            <span>
+              Showing {(data.page - 1) * data.pageSize + 1}–
+              {Math.min(data.page * data.pageSize, data.total)} of {data.total}
+            </span>
+            {data.total > data.pageSize && (
+              <span className="flex items-center gap-2">
+                <button
+                  disabled={data.page <= 1}
+                  onClick={() => update({ page: String(data.page - 1) })}
+                  className={btn}
+                >
+                  Previous
+                </button>
+                <span>
+                  Page {data.page} of {pages}
+                </span>
+                <button
+                  disabled={data.page >= pages}
+                  onClick={() => update({ page: String(data.page + 1) })}
+                  className={btn}
+                >
+                  Next
+                </button>
+              </span>
+            )}
+          </nav>
+        )}
+      </section>
+    </Page>
   );
 }
