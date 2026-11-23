@@ -243,6 +243,7 @@ function Timeline({ events }: { events: AuditEventView[] }) {
 
 function Actions({ a }: { a: AgreementDetail }) {
   const { cancel, extend, resend } = useAgreementActions(a.id);
+  const { data: me } = useMe();
   const [hours, setHours] = useState(72);
   const open = a.status !== 'SIGNED' && a.status !== 'CANCELLED';
   const busy = cancel.isPending || extend.isPending || resend.isPending;
@@ -286,18 +287,20 @@ function Actions({ a }: { a: AgreementDetail }) {
             Extend expiry
           </button>
         </div>
-        <button
-          className={`${btn} w-full border-red-300 text-red-700`}
-          disabled={busy}
-          onClick={() => {
-            const reason = window.prompt(
-              'Cancel this agreement? The customer will no longer be able to sign.\n\nReason (optional):',
-            );
-            if (reason !== null) cancel.mutate(reason.trim() || undefined);
-          }}
-        >
-          Cancel agreement
-        </button>
+        {me?.role === 'ADMIN' && (
+          <button
+            className={`${btn} w-full border-red-300 text-red-700`}
+            disabled={busy}
+            onClick={() => {
+              const reason = window.prompt(
+                'Cancel this agreement? The customer will no longer be able to sign.\n\nReason (optional):',
+              );
+              if (reason !== null) cancel.mutate(reason.trim() || undefined);
+            }}
+          >
+            Cancel agreement
+          </button>
+        )}
         {err && (
           <p role="alert" className="text-sm text-red-700">
             {err.message}

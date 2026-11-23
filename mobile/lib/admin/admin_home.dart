@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pdfrx/pdfrx.dart';
 
 import '../api.dart';
 import '../ui.dart';
@@ -71,7 +72,7 @@ class AdminHome extends StatelessWidget {
       body: TabBarView(
         children: [
           KioskSetup(isAdmin: isAdmin),
-          const AgreementsTab(),
+          AgreementsTab(isAdmin: isAdmin),
           if (isAdmin) const TemplatesTab(),
           const SettingsTab(),
         ],
@@ -83,7 +84,8 @@ class AdminHome extends StatelessWidget {
 String _msg(Object e) => e is ApiError ? e.message : '$e';
 
 class AgreementsTab extends StatefulWidget {
-  const AgreementsTab({super.key});
+  const AgreementsTab({super.key, required this.isAdmin});
+  final bool isAdmin;
   @override
   State<AgreementsTab> createState() => _AgreementsTabState();
 }
@@ -152,7 +154,7 @@ class _AgreementsTabState extends State<AgreementsTab> {
                       side: BorderSide.none,
                     ),
                     onTap: () async {
-                      await Navigator.push(c, MaterialPageRoute(builder: (_) => AgreementDetail(id: '${a['id']}')));
+                      await Navigator.push(c, MaterialPageRoute(builder: (_) => AgreementDetail(id: '${a['id']}', isAdmin: widget.isAdmin)));
                       _reload();
                     },
                   ),
@@ -167,8 +169,9 @@ class _AgreementsTabState extends State<AgreementsTab> {
 }
 
 class AgreementDetail extends StatefulWidget {
-  const AgreementDetail({super.key, required this.id});
+  const AgreementDetail({super.key, required this.id, required this.isAdmin});
   final String id;
+  final bool isAdmin; // staff may not cancel agreements; the server enforces it too
   @override
   State<AgreementDetail> createState() => _AgreementDetailState();
 }
@@ -225,8 +228,26 @@ class _AgreementDetailState extends State<AgreementDetail> {
                 _row('Email', '${a['customerEmail'] ?? '-'}'),
                 _row('Signed', '${a['signedAt'] ?? '-'}'),
                 _row('Link expires', '${a['tokenExpiresAt'] ?? '-'}'),
+                _row('Template', 'v${a['templateVersion']}'),
+                _row('Consent wording', '${a['consentTextVersion'] ?? '-'}'),
+                _row('Created', '${a['createdAt']} by ${(a['createdBy'] as Map?)?['name'] ?? '-'}'),
+                if (a['notes'] != null) _row('Notes', '${a['notes']}'),
+                _row('Retention due', '${a['retentionDueAt'] ?? '-'}'),
+                if (a['purgedAt'] != null) _row('Purged', '${a['purgedAt']}'),
+                _row('Video', a['hasVideo'] == true ? '${a['videoMimeType']} · ${a['videoDurationSec']}s' : 'None'),
+                _row('Original hash', '${a['originalPdfSha256'] ?? '-'}'),
+                _row('Signed hash', '${a['signedPdfSha256'] ?? '-'}'),
+                _row('Video hash', '${a['videoSha256'] ?? '-'}'),
                 if (_err.isNotEmpty) ...[gap(), ErrorText(_err)],
                 gap(20),
+                if (a['purgedAt'] == null) ...[
+                  if (a['signedPdfSha256'] != null) ...[
+                    FilledButton(onPressed: () => _viewPdf('signed'), child: const Text('View signed PDF')),
+                    gap(12),
+                  ],
+                  OutlinedButton(onPressed: () => _viewPdf('original'), child: const Text('View original PDF')),
+                  gap(20),
+                ],
                 if (open) ...[
                   FilledButton(
                     onPressed: _busy ? null : () => _act('POST', '/resend'),
@@ -237,12 +258,14 @@ class _AgreementDetailState extends State<AgreementDetail> {
                     onPressed: _busy ? null : () => _act('POST', '/extend', body: {'hours': 24}),
                     child: const Text('Extend link by 24 hours'),
                   ),
-                  gap(12),
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFB3261E)),
-                    onPressed: _busy ? null : () => _confirmCancel(),
-                    child: const Text('Cancel agreement'),
-                  ),
+                  if (widget.isAdmin) ...[
+                    gap(12),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFB3261E)),
+                      onPressed: _busy ? null : () => _confirmCancel(),
+                      child: const Text('Cancel agreement'),
+                    ),
+                  ],
                   gap(20),
                 ],
                 const Text(
@@ -254,11 +277,32 @@ class _AgreementDetailState extends State<AgreementDetail> {
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: Text('${(e as Map)['type']}'.replaceAll('_', ' ')),
-                    subtitle: Text('${e['createdAt']}'),
+                    subtitle: Text(
+                      [e['createdAt'], e['ip'], e['deviceInfo']].where((x) => x != null).join('\n'),
+                    ),
                   ),
               ],
             ),
     );
+  }
+
+  Future<void> _viewPdf(String which) async {
+    try {
+      final r = await StaffApi.i.call('GET', '/agreements/${widget.id}/pdf-url?which=$which') as Map;
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => Shell(
+            title: '${which[0].toUpperCase()}${which.substring(1)} PDF',
+            leading: const BackButton(color: Colors.white),
+            child: PdfViewer.uri(Uri.parse('${r['url']}')),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) setState(() => _err = _msg(e));
+    }
   }
 
   Future<void> _confirmCancel() async {

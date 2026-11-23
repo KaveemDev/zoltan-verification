@@ -7,7 +7,7 @@ import {
   pdfUrlQuery,
 } from '../shared/index.js';
 import { requestContext } from '../lib/request.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import { requireCsrf } from '../middleware/csrf.js';
 import { logAccess } from '../services/access-log.service.js';
 import {
@@ -57,7 +57,7 @@ agreementsRouter.get('/:id', async (req, res) => {
   res.json(await getAgreementDetail(id(req.params)));
 });
 
-agreementsRouter.post('/:id/cancel', async (req, res) => {
+agreementsRouter.post('/:id/cancel', requireRole('ADMIN'), async (req, res) => {
   const { reason } = cancelSchema.parse(req.body ?? {});
   await cancelAgreement(id(req.params), reason, req.user!.sub, requestContext(req));
   res.json(await getAgreementDetail(id(req.params)));
