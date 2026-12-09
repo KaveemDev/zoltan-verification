@@ -1,7 +1,7 @@
 import express, { Router, type RequestHandler } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
-import { createAgreementSchema } from '../shared/index.js';
+import { createAgreementBaseSchema, createAgreementSchema } from '../shared/index.js';
 import { prisma } from '../db.js';
 import { env } from '../env.js';
 import { HttpError } from '../errors.js';
@@ -24,19 +24,25 @@ import {
  */
 export const KIOSK_TTL_SEC = 180 * 24 * 60 * 60;
 
-const price = createAgreementSchema.shape.price;
+const price = createAgreementBaseSchema.shape.price;
 export const kioskSetupSchema = z.object({
   templateId: z.string().min(1).max(100),
-  currency: createAgreementSchema.shape.currency,
-  prices: z.object({ VISA: price.optional(), TRAVEL: price.optional(), BOTH: price.optional() }),
+  currency: createAgreementBaseSchema.shape.currency,
+  prices: z.object({
+    VISA: price.optional(),
+    TRAVEL: price.optional(),
+    BOTH: price.optional(),
+    OTHER: price.optional(),
+  }),
 });
 type KioskSetup = z.output<typeof kioskSetupSchema>;
 
-const customerSchema = createAgreementSchema.pick({
+const customerSchema = createAgreementBaseSchema.pick({
   customerName: true,
   customerPhone: true,
   customerEmail: true,
   packageType: true,
+  customService: true,
   destination: true,
   notes: true,
 });

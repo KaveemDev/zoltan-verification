@@ -6,7 +6,7 @@ import '../pdf.dart';
 import '../ui.dart';
 import 'flow.dart';
 
-const packageTitle = {'VISA': 'Visa', 'TRAVEL': 'Travel', 'BOTH': 'Visa + Travel'};
+const packageTitle = {'VISA': 'Visa', 'TRAVEL': 'Travel', 'BOTH': 'Visa + Travel', 'OTHER': 'Other'};
 
 class DetailsScreen extends StatefulWidget {
   const DetailsScreen({super.key});
@@ -17,7 +17,7 @@ class DetailsScreen extends StatefulWidget {
 class _DetailsScreenState extends State<DetailsScreen> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController(), _phone = TextEditingController(), _email = TextEditingController();
-  final _dest = TextEditingController(), _notes = TextEditingController();
+  final _dest = TextEditingController(), _notes = TextEditingController(), _customService = TextEditingController();
   final c = kiosk.value;
   late String _pkg = c.packages.contains(c.defaultPackage) ? c.defaultPackage : c.packages.first;
   bool _busy = false;
@@ -31,7 +31,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
 
   @override
   void dispose() {
-    for (final t in [_name, _phone, _email, _dest, _notes]) {
+    for (final t in [_name, _phone, _email, _dest, _notes, _customService]) {
       t.dispose();
     }
     super.dispose();
@@ -56,6 +56,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   'customerPhone': '${c.phonePrefix}${_phone.text.replaceAll(RegExp(r'\D'), '')}',
                   'customerEmail': _email.text.trim(),
                   'packageType': _pkg,
+                  if (_pkg == 'OTHER') 'customService': _customService.text.trim(),
                   'destination': c.askDestination ? _dest.text.trim() : c.defaultDestination,
                   if (c.askNotes && _notes.text.trim().isNotEmpty) 'notes': _notes.text.trim(),
                 },
@@ -136,6 +137,18 @@ class _DetailsScreenState extends State<DetailsScreen> {
                     decoration: const InputDecoration(labelText: 'Destination country'),
                     validator: _req,
                   ),
+                  if (_pkg == 'OTHER') ...[
+                    gap(),
+                    TextFormField(
+                      controller: _customService,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        labelText: 'Service name',
+                        hintText: 'e.g. Passport renewal, Attestation',
+                      ),
+                      validator: _req,
+                    ),
+                  ],
                 ],
                 if (c.packages.length > 1) ...[
                   gap(20),
@@ -157,6 +170,18 @@ class _DetailsScreenState extends State<DetailsScreen> {
                         ),
                     ],
                   ),
+                  if (_pkg == 'OTHER') ...[
+                    gap(),
+                    TextFormField(
+                      controller: _customService,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        labelText: 'Service name',
+                        hintText: 'e.g. Passport renewal, Attestation',
+                      ),
+                      validator: _req,
+                    ),
+                  ],
                 ],
                 if (c.askNotes) ...[
                   gap(),
@@ -165,6 +190,18 @@ class _DetailsScreenState extends State<DetailsScreen> {
                     maxLines: 3,
                     decoration: const InputDecoration(labelText: 'Anything we should know? (optional)'),
                   ),
+                  if (_pkg == 'OTHER') ...[
+                    gap(),
+                    TextFormField(
+                      controller: _customService,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        labelText: 'Service name',
+                        hintText: 'e.g. Passport renewal, Attestation',
+                      ),
+                      validator: _req,
+                    ),
+                  ],
                 ],
                 gap(24),
                 FilledButton(

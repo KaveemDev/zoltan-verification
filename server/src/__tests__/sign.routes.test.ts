@@ -156,8 +156,8 @@ describe('link validation', () => {
       .expect(200);
     expect(res.body).toMatchObject({
       customerName: 'Asha Rao',
-      codeChannel: 'sms',
-      codeDestination: '••••3210',
+      codeChannel: 'both',
+      codeDestination: '••••3210 and a•••@example.com',
       businessName: 'Test Travel',
     });
     expect(res.body).not.toHaveProperty('customerPhone');
@@ -193,8 +193,8 @@ describe('link validation', () => {
 });
 
 describe('OTP', () => {
-  it('a failed code email gives a clear 502 and does not block an immediate retry', async () => {
-    row().customerPhone = '+447700900123';
+  it('returns 502 when all OTP channels fail and does not block an immediate retry', async () => {
+    row().customerPhone = '';
     emailDown = true;
     try {
       const res = await request(app).post(`${base()}/otp/send`).expect(502);
@@ -206,29 +206,33 @@ describe('OTP', () => {
     await request(app).post(`${base()}/otp/send`).expect(200);
   });
 
-  it('emails the code for numbers outside SMS_COUNTRY_CODES (+91), and records the channel', async () => {
-    row().customerPhone = '+447700900123';
+  it('sends the same 6-digit code to both phone and email, and records both channels', async () => {
     const info = await request(app).get(base()).expect(200);
-    expect(info.body).toMatchObject({ codeChannel: 'email', codeDestination: 'a•••@example.com' });
+    expect(info.body).toMatchObject({
+      codeChannel: 'both',
+      codeDestination: '••••3210 and a•••@example.com',
+    });
     await request(app).post(`${base()}/otp/send`).expect(200);
-    expect(sent.at(-1)).toMatchObject({ channel: 'email', to: 'asha@example.com' });
-    expect(lastCode()).toMatch(/^\d{6}$/);
-    await request(app).post(`${base()}/otp/verify`).send({ code: lastCode() }).expect(200);
+    const smsSent = sent.find((s) => s.channel === 'sms');
+    const emailSent = sent.find((s) => s.channel === 'email');
+    expect(smsSent).toMatchObject({ channel: 'sms', to: '+919876543210' });
+    expect(emailSent).toMatchObject({ channel: 'email', to: 'asha@example.com' });
+    expect(smsSent!.code).toMatch(/^\d{6}$/);
+    expect(emailSent!.code).toBe(smsSent!.code);
+    await request(app).post(`${base()}/otp/verify`).send({ code: smsSent!.code }).expect(200);
     expect(events().find((e) => e.type === 'OTP_VERIFIED')!.metadata).toMatchObject({
-      channel: 'email',
-      to: 'asha@example.com',
+      channel: 'both',
+      to: '+919876543210, asha@example.com',
     });
   });
 
-  it('sends a 6-digit code to the agreement phone, stored only as a keyed hash', async () => {
+  it('stores the OTP only as a keyed hash', async () => {
     await request(app).post(`${base()}/otp/send`).expect(200);
     const code = lastCode();
     expect(code).toMatch(/^\d{6}$/);
-    expect(sent.at(-1)).toMatchObject({ channel: 'sms', to: '+919876543210' });
     expect(events().at(-1)!.metadata).toMatchObject({
-      channel: 'sms',
-      to: '+919876543210',
-      provider: 'test-sms',
+      channel: 'both',
+      channels: ['sms', 'email'],
     });
     const stored = db.otpChallenge.rows[0]!.codeHash as string;
     expect(stored).not.toContain(code);
@@ -417,9 +421,11 @@ describe('signing session and completion', () => {
       'RECORDING_CONSENT_GIVEN',
       'VIDEO_RECORDED',
       'SIGNED',
+      'SIGNED_COPY_SENT',
     ]);
-    expect(events().at(-1)!.userAgent).toBe('TestPhone/1.0');
-    const declarations = (events().at(-1)!.metadata as { declarations: string[] }).declarations;
+    const signedEvent = events().find((e) => e.type === 'SIGNED')!;
+    expect(signedEvent.userAgent).toBe('TestPhone/1.0');
+    const declarations = (signedEvent.metadata as { declarations: string[] }).declarations;
     expect(declarations).toHaveLength(10);
     expect(declarations[1]).toBe(
       'I understand that Zoltan Global does not guarantee visa approval.',

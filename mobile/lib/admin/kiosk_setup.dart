@@ -4,6 +4,7 @@ import '../api.dart';
 import '../config.dart';
 import '../kiosk/details.dart' show packageTitle;
 import '../ui.dart';
+import 'admin_ui.dart';
 
 const _swatches = [0xFFD6194A, 0xFFFF3366, 0xFFB8123D, 0xFF0B2545, 0xFF0F766E, 0xFF4338CA, 0xFF334155];
 
@@ -27,7 +28,7 @@ class _KioskSetupState extends State<KioskSetup> {
   late final _done = TextEditingController(text: '${c.doneSeconds}');
   late final _hex = TextEditingController(text: c.primary.toRadixString(16).substring(2).toUpperCase());
   late final _price = {
-    for (final p in packageTitle.keys) p: TextEditingController(text: c.prices[p] == 0 ? '' : '${c.prices[p]}'),
+    for (final p in packageTitle.keys) p: TextEditingController(text: (c.prices[p] ?? 0) == 0 ? '' : '${c.prices[p]}'),
   };
   late final Future<List> _templates = StaffApi.i.call('GET', '/templates').then((r) => r as List);
   String _err = '';
@@ -40,7 +41,11 @@ class _KioskSetupState extends State<KioskSetup> {
       ..startLabel = _start.text.trim().isEmpty ? 'Get started' : _start.text.trim()
       ..phonePrefix = _prefix.text.trim()
       ..defaultDestination = _dest.text.trim()
-      ..currency = _cur.text.trim().isEmpty ? 'INR' : _cur.text.trim().toUpperCase() // server needs one; optional here
+      ..currency = _cur.text.trim().isEmpty
+          ? 'INR'
+          : _cur.text
+                .trim()
+                .toUpperCase() // server needs one; optional here
       ..videoScript = _script.text.trim()
       ..doneSeconds = (int.tryParse(_done.text) ?? 30).clamp(5, 600);
     for (final p in packageTitle.keys) {
@@ -101,8 +106,8 @@ class _KioskSetupState extends State<KioskSetup> {
     padding: const EdgeInsets.all(20),
     decoration: BoxDecoration(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: line),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: border),
     ),
     child: Material(
       type: MaterialType.transparency, // lets the switch tiles below paint correctly
@@ -111,10 +116,10 @@ class _KioskSetupState extends State<KioskSetup> {
         children: [
           Text(
             title,
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: ink),
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: ink),
           ),
           const SizedBox(height: 4),
-          Text(about, style: const TextStyle(fontSize: 15, height: 1.4, color: Color(0xFF475569))),
+          Text(about, style: const TextStyle(fontSize: 14, height: 1.4, color: slate500)),
           const SizedBox(height: 16),
           ...children,
         ],
@@ -130,6 +135,7 @@ class _KioskSetupState extends State<KioskSetup> {
     String? hint,
     String? help,
     TextInputType? type,
+    bool live = false,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 18),
     child: Column(
@@ -148,6 +154,7 @@ class _KioskSetupState extends State<KioskSetup> {
           controller: t,
           maxLines: lines,
           keyboardType: type,
+          onChanged: live ? (_) => setState(() {}) : null,
           style: const TextStyle(fontSize: 17, color: ink),
           decoration: InputDecoration(hintText: hint),
         ),
@@ -174,9 +181,104 @@ class _KioskSetupState extends State<KioskSetup> {
     ),
   );
 
+  /// Dark status card: is the device ready, and the button that hands it to the customer.
+  Widget _hero() {
+    final ready = kiosk.value.hasAgreement && DeviceApi.ready;
+    return Container(
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: ready ? const Color(0xFF4ADE80) : const Color(0xFFFBBF24),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                ready ? 'Ready for customers' : 'Not ready yet',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white),
+              ),
+            ],
+          ),
+          gap(10),
+          Text(
+            ready
+                ? 'Open the customer screen and hand the device over. It keeps this setup after you sign out, until an admin saves a new one.'
+                : widget.isAdmin
+                ? 'Choose an agreement below and save first.'
+                : 'An admin needs to save the device setup first.',
+            style: const TextStyle(fontSize: 15, height: 1.45, color: Color(0xFFCBD5E1)),
+          ),
+          gap(16),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: ink,
+              disabledBackgroundColor: const Color(0xFF334155),
+              disabledForegroundColor: const Color(0xFF94A3B8),
+            ),
+            icon: const Icon(Icons.tablet_android),
+            onPressed: ready ? () => Navigator.popUntil(context, (r) => r.isFirst) : null,
+            label: const Text('Open customer screen'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Miniature of the customer welcome screen, in the colour picked below.
+  Widget _preview() {
+    final hex = int.tryParse('FF${_hex.text.trim().replaceAll('#', '')}', radix: 16);
+    final colour = Color(_hex.text.trim().replaceAll('#', '').length == 6 && hex != null ? hex : c.primary);
+    return ExcludeSemantics(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(18, 22, 18, 22),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: ink, width: 6),
+        ),
+        child: Column(
+          children: [
+            Image.asset('assets/logo.png', height: 28),
+            gap(12),
+            Text(
+              _title.text.isEmpty ? 'Welcome' : _title.text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: ink),
+            ),
+            gap(6),
+            Text(
+              _msg.text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, height: 1.4, color: slate600),
+            ),
+            gap(14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+              decoration: BoxDecoration(color: colour, borderRadius: BorderRadius.circular(10)),
+              child: Text(
+                _start.text.trim().isEmpty ? 'Get started' : _start.text.trim(),
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 40),
     children: [
       Center(
         child: ConstrainedBox(
@@ -184,30 +286,7 @@ class _KioskSetupState extends State<KioskSetup> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _card(
-                'Customer screen',
-                widget.isAdmin
-                    ? 'Set up the options below and save. Then tap the button to show the customer screen and hand the device to the customer. The device keeps using this setup after you sign out or close the app, until an admin saves a new one.'
-                    : 'Shows the customer screen with the setup your admin saved. Hand the device to the customer after tapping it.',
-                [
-                  FilledButton.icon(
-                    icon: const Icon(Icons.tablet_android),
-                    onPressed: kiosk.value.hasAgreement && DeviceApi.ready
-                        ? () => Navigator.popUntil(context, (r) => r.isFirst)
-                        : null,
-                    label: const Text('Open customer screen'),
-                  ),
-                  if (!kiosk.value.hasAgreement || !DeviceApi.ready) ...[
-                    gap(10),
-                    Text(
-                      widget.isAdmin
-                          ? 'Choose an agreement below and save first.'
-                          : 'An admin needs to save the device setup first.',
-                      style: TextStyle(fontSize: 14, color: Color(0xFFB3261E)),
-                    ),
-                  ],
-                ],
-              ),
+              _hero(),
               if (widget.isAdmin) ...[
                 _card('1. Agreement', 'The agreement every customer reads and signs on this device.', [
                   FutureBuilder<List>(
@@ -254,7 +333,12 @@ class _KioskSetupState extends State<KioskSetup> {
                       ],
                     ),
                     gap(18),
-                    _field(_cur, 'Currency (optional)', hint: 'INR', help: 'Leave empty for INR. 3-letter code, e.g. USD.'),
+                    _field(
+                      _cur,
+                      'Currency (optional)',
+                      hint: 'INR',
+                      help: 'Leave empty for INR. 3-letter code, e.g. USD.',
+                    ),
                     for (final p in c.packages)
                       _field(
                         _price[p]!,
@@ -302,10 +386,12 @@ class _KioskSetupState extends State<KioskSetup> {
                     _field(_prefix, 'Phone country code', hint: '+91', help: 'Added in front of the mobile number.'),
                   ],
                 ),
-                _card('4. Welcome screen', 'The first screen customers see when they pick up the device.', [
-                  _field(_title, 'Heading'),
-                  _field(_msg, 'Message', lines: 3),
-                  _field(_start, 'Button text', hint: 'Get started'),
+                _card('4. Welcome screen', 'The first screen customers see. The preview updates as you type.', [
+                  _preview(),
+                  gap(18),
+                  _field(_title, 'Heading', live: true),
+                  _field(_msg, 'Message', lines: 3, live: true),
+                  _field(_start, 'Button text', hint: 'Get started', live: true),
                 ]),
                 _card('5. Colour', 'Colour of buttons and highlights. The first one is the Zoltan Visa brand colour.', [
                   Wrap(
@@ -337,7 +423,13 @@ class _KioskSetupState extends State<KioskSetup> {
                     ],
                   ),
                   gap(18),
-                  _field(_hex, 'Or enter a colour code', hint: 'D6194A', help: '6 characters, e.g. D6194A.'),
+                  _field(
+                    _hex,
+                    'Or enter a colour code',
+                    hint: 'D6194A',
+                    help: '6 characters, e.g. D6194A.',
+                    live: true,
+                  ),
                 ]),
                 _card(
                   '6. Video and finishing',

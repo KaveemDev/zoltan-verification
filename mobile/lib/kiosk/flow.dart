@@ -35,6 +35,7 @@ class _FlowScreenState extends State<FlowScreen> {
   String? fatal;
   String? notice;
   Step step = Step.verify;
+  bool _fullScreenPdf = false;
 
   @override
   void initState() {
@@ -135,9 +136,14 @@ class _FlowScreenState extends State<FlowScreen> {
         Step.read => ReadStep(
           doc: doc!,
           business: business,
+          fullScreen: _fullScreenPdf,
+          onFullScreenChanged: (v) => setState(() => _fullScreenPdf = v),
           onDone: (v) async {
             await authed(() => api.call('/events', post: true, auth: true, body: {'type': 'AGREEMENT_VIEWED', ...v}));
-            setState(() => step = Step.consent);
+            setState(() {
+              _fullScreenPdf = false;
+              step = Step.consent;
+            });
           },
         ),
         Step.consent => _Consent(() async {
@@ -156,7 +162,7 @@ class _FlowScreenState extends State<FlowScreen> {
           authed: authed,
           script: kiosk.value.videoScript
               .replaceAll('{name}', '${info!['customerName']}')
-              .replaceAll('{package}', packageLabel['${info!['packageType']}'] ?? '')
+              .replaceAll('{package}', formatPackage(info!['packageType'], info!['customService']))
               .replaceAll('{business}', business),
           onDone: () => setState(() => step = Step.sign),
         ),
@@ -172,20 +178,23 @@ class _FlowScreenState extends State<FlowScreen> {
       };
     }
     final idx = const {Step.verify: 0, Step.read: 1, Step.consent: 2, Step.video: 3, Step.sign: 4}[step];
+    final isFs = step == Step.read && _fullScreenPdf;
     return PopScope(
       canPop: step == Step.done || fatal != null,
       onPopInvokedWithResult: (didPop, _) => didPop ? null : _exit(),
-      child: Shell(
-        title: business,
-        maxWidth: step == Step.read ? 1000 : 760,
-        actions: [if (step != Step.done) TextButton(onPressed: _exit, child: const Text('Exit'))],
-        child: Column(
-          children: [
-            if (idx != null) StepBar(index: idx),
-            Expanded(child: body),
-          ],
-        ),
-      ),
+      child: isFs
+          ? Scaffold(body: SafeArea(child: body))
+          : Shell(
+              title: business,
+              maxWidth: step == Step.read ? 1000 : 760,
+              actions: [if (step != Step.done) TextButton(onPressed: _exit, child: const Text('Exit'))],
+              child: Column(
+                children: [
+                  if (idx != null) StepBar(index: idx),
+                  Expanded(child: body),
+                ],
+              ),
+            ),
     );
   }
 }
@@ -263,19 +272,26 @@ class _OtpStepState extends State<OtpStep> {
 
   @override
   Widget build(BuildContext context) {
-    final sms = widget.info['codeChannel'] == 'sms';
+    final channel = '${widget.info['codeChannel']}';
     final dest = widget.info['codeDestination'];
+    final beforeMsg = switch (channel) {
+      'both' => 'We’ll send a 6-digit code to your mobile and email ($dest).',
+      'sms' => 'We’ll text a 6-digit code to your mobile number ending in $dest.',
+      _ => 'We’ll email a 6-digit code to $dest.',
+    };
+    final afterMsg = switch (channel) {
+      'both' =>
+        'We sent the same 6-digit code to your mobile (SMS) and email. Use either one — it is valid for 10 minutes.',
+      'sms' => 'We sent you a code by SMS. It is valid for 10 minutes.',
+      _ => 'We emailed you a code. It is valid for 10 minutes. Check your spam folder if you can\u2019t see it.',
+    };
     return Center(
       child: Panel(
         children: [
           const H1('Confirm it’s you'),
           gap(),
           if (widget.notice != null) ...[ErrorText(widget.notice!), gap()],
-          Body(
-            sms
-                ? 'We’ll text a 6-digit code to your mobile number ending in $dest.'
-                : 'We’ll email a 6-digit code to $dest.',
-          ),
+          Body(beforeMsg),
           gap(24),
           if (!_sent)
             FilledButton(
@@ -283,11 +299,7 @@ class _OtpStepState extends State<OtpStep> {
               child: Busy(busy: _busy, label: 'Send code'),
             )
           else ...[
-            Body(
-              sms
-                  ? 'We sent you a code by SMS. It is valid for 10 minutes.'
-                  : 'We emailed you a code. It is valid for 10 minutes. Check your spam folder if you can\u2019t see it.',
-            ),
+            Body(afterMsg),
             gap(),
             TextField(
               controller: _code,
@@ -399,7 +411,7 @@ class _DoneState extends State<_Done> {
         gap(8),
         Body('Agreement ID: ${widget.result['agreementId']}', muted: true),
         gap(8),
-        Body('${widget.business} will share a copy with you.', muted: true),
+        const Body('We have emailed a link to your signed agreement.', muted: true),
         gap(24),
         FilledButton(onPressed: () => Navigator.popUntil(context, (r) => r.isFirst), child: const Text('Finish')),
       ],

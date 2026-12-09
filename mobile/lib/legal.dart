@@ -21,4 +21,17 @@ const signatureNotice =
     'By signing below, you are signing this agreement electronically. '
     'Your electronic signature has the same effect as a handwritten one.';
 
-const packageLabel = {'VISA': 'visa', 'TRAVEL': 'travel', 'BOTH': 'visa and travel'};
+const packageLabel = {'VISA': 'visa', 'TRAVEL': 'travel', 'BOTH': 'visa and travel', 'OTHER': 'other'};
+
+String formatPackage(Object? type, Object? custom, {bool title = false}) {
+  final t = '$type';
+  if (t == 'OTHER') {
+    final c = (custom is String ? custom : '').trim();
+    if (c.isNotEmpty) return c;
+    return title ? 'Other' : 'service';
+  }
+  if (title) {
+    return const {'VISA': 'Visa', 'TRAVEL': 'Travel', 'BOTH': 'Visa + Travel'}[t] ?? t;
+  }
+  return packageLabel[t] ?? t;
+}

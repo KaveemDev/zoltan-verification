@@ -44,3 +44,25 @@ export function otpEmail(p: { business: string; code: string; support: string })
   const text = `Your ${p.business} verification code is ${p.code}. It works for 10 minutes. Never share it with anyone.`;
   return { subject, html, text };
 }
+
+export function signedAgreementEmail(p: {
+  name: string;
+  business: string;
+  link: string;
+  signedAt: string;
+  agreementId: string;
+  support: string;
+}) {
+  const subject = `Your signed agreement with ${p.business}`;
+  const html = layout(
+    p.business,
+    `<p>Hi ${escapeHtml(p.name)},</p>
+<p>Thank you for signing your agreement with ${escapeHtml(p.business)} on ${escapeHtml(p.signedAt)}.</p>
+<p>You can view and download your signed agreement PDF anytime using the button below:</p>
+<p style="text-align:center;padding:12px 0"><a href="${escapeHtml(p.link)}" style="display:inline-block;background:${BRAND};color:#fff;text-decoration:none;font-weight:600;padding:14px 28px;border-radius:10px">View &amp; download signed agreement</a></p>
+<p style="font-size:13px;color:#6e6e73">Agreement ID: ${escapeHtml(p.agreementId)}</p>`,
+    `Questions? Reply to this email or write to ${escapeHtml(p.support)}.`,
+  );
+  const text = `Hi ${p.name},\n\nThank you for signing your agreement with ${p.business} on ${p.signedAt}.\n\nView and download your signed agreement PDF here:\n${p.link}\n\nAgreement ID: ${p.agreementId}\n\nQuestions? Write to ${p.support}.`;
+  return { subject, html, text };
+}

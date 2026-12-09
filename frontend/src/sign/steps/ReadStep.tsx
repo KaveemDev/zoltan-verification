@@ -1,6 +1,6 @@
-import { LEGAL_TEXT, type SigningDocument } from '../../shared/index';
-import { useState } from 'react';
-import { copy, fill, PACKAGE_LABEL } from '../copy';
+import { formatPackageLabel, LEGAL_TEXT, type SigningDocument } from '../../shared/index';
+import { useEffect, useState } from 'react';
+import { copy, fill } from '../copy';
 import { Card, Checkbox, ErrorText, PrimaryButton, SecondaryButton } from '../ui';
 import { PdfViewer } from './PdfViewer';
 
@@ -20,11 +20,27 @@ export function ReadStep({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
   const [startedAt] = useState(() => Date.now());
   const allRead = progress.total > 0 && progress.seen >= progress.total;
+
+  useEffect(() => {
+    if (!fullScreen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullScreen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [fullScreen]);
+
   const vars = {
     business,
-    package: PACKAGE_LABEL[doc.packageType],
+    package: formatPackageLabel(doc.packageType, doc.customService, 'sentence'),
     destination: doc.destination,
     currency: doc.currency,
     price: Number(doc.price).toLocaleString('en-IN', { minimumFractionDigits: 2 }),
@@ -67,11 +83,47 @@ export function ReadStep({
           </SecondaryButton>
         </Card>
       ) : (
-        <PdfViewer
-          url={doc.pdfUrl}
-          onProgress={(seen, total) => setProgress({ seen, total })}
-          onError={() => setLoadFailed(true)}
-        />
+        <div
+          className={
+            fullScreen
+              ? 'fixed inset-0 z-50 flex flex-col bg-slate-100'
+              : 'space-y-2'
+          }
+        >
+          {fullScreen ? (
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2.5">
+              <span className="text-sm font-medium text-slate-700">
+                {allRead ? fill(copy.read.pagesSeen, progress) : copy.read.scrollHint}
+              </span>
+              <button
+                type="button"
+                onClick={() => setFullScreen(false)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+              >
+                Exit full screen
+              </button>
+            </div>
+          ) : (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setFullScreen(true)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+              >
+                Full screen
+              </button>
+            </div>
+          )}
+          <div className={fullScreen ? 'flex-1 overflow-y-auto px-3 py-4' : ''}>
+            <div className={fullScreen ? 'mx-auto max-w-4xl' : ''}>
+              <PdfViewer
+                url={doc.pdfUrl}
+                onProgress={(seen, total) => setProgress({ seen, total })}
+                onError={() => setLoadFailed(true)}
+              />
+            </div>
+          </div>
+        </div>
       )}
 
       <div className="sticky bottom-0 space-y-3 bg-slate-50/95 py-3 backdrop-blur">

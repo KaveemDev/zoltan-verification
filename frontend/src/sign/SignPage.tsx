@@ -1,4 +1,5 @@
 import {
+  formatPackageLabel,
   LEGAL_TEXT_VERSION,
   type CompleteSigningResult,
   type PublicAgreementInfo,
@@ -9,7 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { DEMO } from '../demo';
-import { copy, fill, PACKAGE_LABEL } from './copy';
+import { copy, fill } from './copy';
 import { session, signApi, SignApiError } from './signApi';
 import { Stepper, type StepKey } from './Stepper';
 import { ConsentStep } from './steps/ConsentStep';
@@ -112,7 +113,7 @@ export function SignPage() {
           <p className="text-lg">
             {fill(copy.landing.body, {
               business,
-              package: PACKAGE_LABEL[a.packageType],
+              package: formatPackageLabel(a.packageType, a.customService, 'sentence'),
               destination: a.destination,
             })}
           </p>
@@ -175,7 +176,7 @@ export function SignPage() {
           business={business}
           script={fill(copy.video.script, {
             name: a.customerName,
-            package: PACKAGE_LABEL[a.packageType],
+            package: formatPackageLabel(a.packageType, a.customService, 'sentence'),
             business,
           })}
           presign={(v) =>

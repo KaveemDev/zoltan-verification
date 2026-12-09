@@ -8,15 +8,21 @@ const ink = Color(0xFF0F172A);
 const line = Color(0xFFE2E8F0);
 Color get brand => Color(kiosk.value.primary);
 
-ThemeData buildTheme() {
-  final scheme = ColorScheme.fromSeed(seedColor: brand, primary: brand, surface: Colors.white);
+ThemeData buildTheme({
+  Color? primary,
+  double buttonHeight = 60,
+  double buttonText = 18,
+  Color ground = const Color(0xFFF8FAFC),
+}) {
+  final p = primary ?? brand;
+  final scheme = ColorScheme.fromSeed(seedColor: p, primary: p, surface: Colors.white);
   final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
-  const btnText = TextStyle(fontSize: 18, fontWeight: FontWeight.w600);
+  final btnText = GoogleFonts.inter(fontSize: buttonText, fontWeight: FontWeight.w600);
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     textTheme: GoogleFonts.interTextTheme(),
-    scaffoldBackgroundColor: const Color(0xFFF8FAFC),
+    scaffoldBackgroundColor: ground,
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Colors.white,
@@ -31,15 +37,15 @@ ThemeData buildTheme() {
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(60), textStyle: btnText, shape: shape),
+      style: FilledButton.styleFrom(minimumSize: Size.fromHeight(buttonHeight), textStyle: btnText, shape: shape),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(60),
+        minimumSize: Size.fromHeight(buttonHeight),
         textStyle: btnText,
         shape: shape,
-        foregroundColor: brand,
-        side: BorderSide(color: brand),
+        foregroundColor: p,
+        side: BorderSide(color: p),
       ),
     ),
   );

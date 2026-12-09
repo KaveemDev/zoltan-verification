@@ -1,4 +1,4 @@
-import type { AgreementDetail, AuditEventType, AuditEventView } from '../shared/index';
+import { formatPackageLabel, type AgreementDetail, type AuditEventType, type AuditEventView } from '../shared/index';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMe } from '../auth/useAuth';
@@ -29,7 +29,6 @@ const istShort = (iso: string) =>
     minute: '2-digit',
   });
 
-const PACKAGE_LABEL = { VISA: 'Visa', TRAVEL: 'Travel', BOTH: 'Visa + Travel' } as const;
 const STEPS: [AuditEventType, string][] = [
   ['CREATED', 'Created'],
   ['MESSAGE_SENT', 'Link sent'],
@@ -78,7 +77,7 @@ export function AgreementDetailPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[13px] text-slate-600">
               <span>
-                {PACKAGE_LABEL[a.packageType]} · {a.destination}
+                {formatPackageLabel(a.packageType, a.customService)} · {a.destination}
               </span>
               <span aria-hidden="true">·</span>
               <CopyId id={a.id} />
@@ -199,7 +198,7 @@ function Details({ a }: { a: AgreementDetail }) {
         <Field label="Mobile">{a.customerPhone}</Field>
         <Field label="Email">{a.customerEmail ?? '—'}</Field>
         <Field label="Package">
-          {PACKAGE_LABEL[a.packageType]} · {a.destination}
+          {formatPackageLabel(a.packageType, a.customService)} · {a.destination}
         </Field>
         <Field label="Price">
           {a.currency} {Number(a.price).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
@@ -213,6 +212,21 @@ function Details({ a }: { a: AgreementDetail }) {
           <Field label="Link expires">{a.tokenExpiresAt ? ist(a.tokenExpiresAt) : '—'}</Field>
         )}
         <Field label="Signed">{a.signedAt ? ist(a.signedAt) : '—'}</Field>
+        {a.status === 'SIGNED' && (
+          <Field label="Signed copy email">
+            {a.signedCopyOpenedAt ? (
+              <span className="inline-flex items-center rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">
+                Opened · {ist(a.signedCopyOpenedAt)}
+              </span>
+            ) : a.signedCopySentAt ? (
+              <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                Sent · {ist(a.signedCopySentAt)} (not opened yet)
+              </span>
+            ) : (
+              'Not sent'
+            )}
+          </Field>
+        )}
       </dl>
     </Card>
   );
@@ -220,7 +234,9 @@ function Details({ a }: { a: AgreementDetail }) {
 
 function Documents({ a }: { a: AgreementDetail }) {
   const [viewing, setViewing] = useState<{ which: string; url: string } | null>(null);
+  const [fullScreen, setFullScreen] = useState(false);
   const [error, setError] = useState('');
+  const { resendSignedCopy } = useAgreementActions(a.id);
   const run = (fn: () => Promise<void>) => () => fn().catch((e: Error) => setError(e.message));
   const view = (which: 'original' | 'signed') =>
     run(async () => setViewing({ which, url: (await getPdfUrl(a.id, which)).url }));
@@ -265,18 +281,72 @@ function Documents({ a }: { a: AgreementDetail }) {
           )}
         {doc('original', 'Original agreement', `Template v${a.templateVersion}`)}
       </div>
+      {a.status === 'SIGNED' && a.customerEmail && !a.purgedAt && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className={btn}
+            disabled={resendSignedCopy.isPending}
+            onClick={() => resendSignedCopy.mutate()}
+          >
+            <Icon name="send" size={16} />
+            {resendSignedCopy.isPending ? 'Sending…' : 'Resend signed copy email'}
+          </button>
+          {resendSignedCopy.data && (
+            <span className="text-xs text-slate-600">
+              {resendSignedCopy.data.sent ? 'Signed copy email sent.' : 'Could not send email.'}
+            </span>
+          )}
+        </div>
+      )}
       {error && (
         <p role="alert" className="mt-2 text-sm text-red-700">
           {error}
         </p>
       )}
       {viewing && (
-        <iframe
-          key={viewing.url}
-          src={viewing.url}
-          title={`${viewing.which} PDF`}
-          className="mt-3 h-[75vh] w-full rounded-[10px] border border-slate-200"
-        />
+        <div
+          className={
+            fullScreen
+              ? 'fixed inset-0 z-50 flex flex-col bg-slate-900/90 p-3'
+              : 'mt-3 space-y-2'
+          }
+        >
+          <div className="flex items-center justify-between gap-2 rounded-t-[10px] bg-white px-3 py-2">
+            <span className="text-sm font-semibold text-slate-800 capitalize">
+              {viewing.which} agreement
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className={btn}
+                onClick={() => setFullScreen((f) => !f)}
+              >
+                {fullScreen ? 'Exit full screen' : 'Full screen'}
+              </button>
+              <button
+                type="button"
+                className={btn}
+                onClick={() => {
+                  setFullScreen(false);
+                  setViewing(null);
+                }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+          <iframe
+            key={viewing.url}
+            src={viewing.url}
+            title={`${viewing.which} PDF`}
+            className={
+              fullScreen
+                ? 'w-full flex-1 rounded-b-[10px] border border-slate-200 bg-white'
+                : 'h-[75vh] w-full rounded-[10px] border border-slate-200'
+            }
+          />
+        </div>
       )}
     </Card>
   );

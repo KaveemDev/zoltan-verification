@@ -13,7 +13,10 @@ import type {
 
 export const DEMO = import.meta.env.VITE_DEMO === 'true';
 
-type Stored = AgreementListItem & Omit<CreateAgreement, 'templateId'> & { signedAt: string | null };
+type Stored = AgreementListItem &
+  Omit<CreateAgreement, 'templateId' | 'customService'> & {
+    signedAt: string | null;
+  };
 
 const LIST_KEY = 'demo-agreements';
 const load = (): Stored[] => {
@@ -96,10 +99,13 @@ function handle(method: string, path: string, query: URLSearchParams, body: any)
     const now = new Date().toISOString();
     const a: Stored = {
       ...body,
+      customService: body.customService ?? null,
       id: crypto.randomUUID(),
       status: 'SENT',
       createdAt: now,
       tokenExpiresAt: later(72 * 3600_000),
+      signedCopySentAt: null,
+      signedCopyOpenedAt: null,
       signedAt: null,
     };
     save([a, ...load()]);
@@ -133,6 +139,7 @@ function handle(method: string, path: string, query: URLSearchParams, body: any)
     if (detail[2]) return fail(501, 'DEMO', 'Not available in the demo');
     const d: AgreementDetail = {
       ...a,
+      customService: a.customService ?? null,
       price: String(a.price),
       customerEmail: a.customerEmail,
       notes: a.notes ?? null,
@@ -170,9 +177,10 @@ function handle(method: string, path: string, query: URLSearchParams, body: any)
         return json(200, {
           businessName: 'Zoltan Visa',
           customerName: t.n,
-          codeChannel: 'sms',
-          codeDestination: `••••${t.p.slice(-4)}`,
+          codeChannel: 'both',
+          codeDestination: `••••${t.p.slice(-4)} and ${t.e ? `${t.e.slice(0, 1)}•••@${t.e.split('@')[1] ?? ''}` : ''}`,
           packageType: t.t,
+          customService: null,
           destination: t.d,
           expiresAt: t.x,
         } satisfies PublicAgreementInfo);
@@ -184,6 +192,7 @@ function handle(method: string, path: string, query: URLSearchParams, body: any)
         return json(200, {
           pdfUrl: '/demo-agreement.pdf',
           packageType: t.t,
+          customService: null,
           destination: t.d,
           price: String(t.pr ?? 0),
           currency: t.c ?? 'INR',

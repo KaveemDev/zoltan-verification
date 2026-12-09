@@ -24,6 +24,7 @@ export const copy = {
     body: {
       sms: "We'll text a 6-digit code to your mobile number ending in {destination}.",
       email: "We'll email a 6-digit code to {destination}.",
+      both: "We'll send a 6-digit code to your mobile and email ({destination}).",
     },
     send: 'Send code',
     sending: 'Sending…',
@@ -31,6 +32,8 @@ export const copy = {
       sms: 'We sent you a code by SMS. It is valid for 10 minutes.',
       email:
         'We emailed you a code. It is valid for 10 minutes. Check your spam folder if you can’t see it.',
+      both:
+        'We sent the same 6-digit code to your mobile (SMS) and email. Use either one — it is valid for 10 minutes.',
     },
     label: '6-digit code',
     verify: 'Verify',
@@ -107,7 +110,7 @@ export const copy = {
     title: 'All done, thank you!',
     body: 'You signed your agreement with {business} on {date}.',
     id: 'Agreement ID',
-    next: '{business} will share a copy with you. You can close this page.',
+    next: 'We have emailed a link to your signed agreement. You can close this page.',
   },
   errors: {
     LINK_INVALID: {

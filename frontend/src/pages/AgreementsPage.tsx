@@ -1,4 +1,4 @@
-import { AgreementStatus, PackageType, type ListAgreementsQuery } from '../shared/index';
+import { AgreementStatus, formatPackageLabel, PackageType, type ListAgreementsQuery } from '../shared/index';
 import { Link, useSearchParams } from 'react-router';
 import { SigningProgress, StatusBadge } from '../components/StatusBadge';
 import { useAgreements } from '../lib/agreements';
@@ -10,6 +10,7 @@ const PACKAGE_LABEL: Record<PackageType, string> = {
   VISA: 'Visa',
   TRAVEL: 'Travel',
   BOTH: 'Visa + Travel',
+  OTHER: 'Other',
 };
 const STEP_LABEL: Record<AgreementStatus, string> = {
   DRAFT: 'Not sent',
@@ -225,7 +226,9 @@ export function AgreementsPage() {
                     </td>
                     <td className={td}>
                       <span className="flex flex-col">
-                        <span className="font-medium">{PACKAGE_LABEL[a.packageType]}</span>
+                        <span className="font-medium">
+                          {formatPackageLabel(a.packageType, a.customService)}
+                        </span>
                         <span className="text-xs text-slate-500">{a.destination}</span>
                       </span>
                     </td>
@@ -233,6 +236,16 @@ export function AgreementsPage() {
                       <span className="flex flex-col gap-1.5">
                         <SigningProgress status={a.status} />
                         <span className="text-xs text-slate-600">{STEP_LABEL[a.status]}</span>
+                        {a.status === 'SIGNED' && a.signedCopyOpenedAt && (
+                          <span className="text-xs font-medium text-green-700">
+                            Signed email opened
+                          </span>
+                        )}
+                        {a.status === 'SIGNED' && !a.signedCopyOpenedAt && a.signedCopySentAt && (
+                          <span className="text-xs text-amber-700">
+                            Signed email sent · not opened
+                          </span>
+                        )}
                       </span>
                     </td>
                     <td className={td}>

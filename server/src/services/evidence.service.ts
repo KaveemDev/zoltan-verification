@@ -82,6 +82,7 @@ export async function streamEvidenceBundle(
       customerPhone: a.customerPhone,
       customerEmail: a.customerEmail,
       packageType: a.packageType,
+      customService: a.customService ?? null,
       destination: a.destination,
       price: a.price.toFixed(2),
       currency: a.currency,

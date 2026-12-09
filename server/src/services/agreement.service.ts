@@ -8,25 +8,18 @@ import type {
   CreateAgreement,
   ListAgreementsQuery,
   Paginated,
-  PackageType,
 } from '../shared/index.js';
-import { listAgreementsQuery } from '../shared/index.js';
+import { formatPackageLabel, listAgreementsQuery } from '../shared/index.js';
 import { prisma } from '../db.js';
 import { env } from '../env.js';
 import { HttpError } from '../errors.js';
 import { generateToken, sha256Hex } from '../lib/crypto.js';
 import { logger } from '../logger.js';
-import { signingLinkEmail } from '../messaging/emails.js';
+import { signedAgreementEmail, signingLinkEmail } from '../messaging/emails.js';
 import { getEmail } from '../messaging/index.js';
 import { appendAuditEvent, type RequestContext } from './audit.service.js';
 import { fillTemplate } from './pdf.service.js';
 import { keys, putObject } from './storage.service.js';
-
-const PACKAGE_LABEL: Record<PackageType, string> = {
-  VISA: 'Visa',
-  TRAVEL: 'Travel',
-  BOTH: 'Visa and travel',
-};
 
 const istDate = (d: Date) =>
   new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'long' }).format(d);
@@ -55,16 +48,20 @@ const istDateTime = (d: Date) =>
   }).format(d) + ' IST';
 
 export const signingLink = (token: string) => `${env.WEB_URL}/sign/${token}`;
+export const signedCopyLink = (token: string) => `${env.WEB_URL}/signed/${token}`;
 
 const listSelect = {
   id: true,
   customerName: true,
   customerPhone: true,
   packageType: true,
+  customService: true,
   destination: true,
   status: true,
   createdAt: true,
   tokenExpiresAt: true,
+  signedCopySentAt: true,
+  signedCopyOpenedAt: true,
 } satisfies Prisma.AgreementSelect;
 
 type ListRow = Prisma.AgreementGetPayload<{ select: typeof listSelect }>;
@@ -74,10 +71,13 @@ const toListItem = (a: ListRow): AgreementListItem => ({
   customerName: a.customerName,
   customerPhone: a.customerPhone,
   packageType: a.packageType,
+  customService: a.customService ?? null,
   destination: a.destination,
   status: a.status,
   createdAt: a.createdAt.toISOString(),
   tokenExpiresAt: a.tokenExpiresAt?.toISOString() ?? null,
+  signedCopySentAt: a.signedCopySentAt?.toISOString() ?? null,
+  signedCopyOpenedAt: a.signedCopyOpenedAt?.toISOString() ?? null,
 });
 
 /**
@@ -100,12 +100,13 @@ export async function createAgreement(
 
   const id = randomUUID();
   const now = new Date();
+  const customService = input.packageType === 'OTHER' ? input.customService!.trim() : null;
   const html = fillTemplate(template.bodyHtml, {
     businessName: env.BUSINESS_NAME,
     customerName: input.customerName,
     customerPhone: input.customerPhone,
     customerEmail: input.customerEmail ?? '',
-    packageType: PACKAGE_LABEL[input.packageType],
+    packageType: formatPackageLabel(input.packageType, customService, 'title'),
     destination: input.destination,
     price: input.price.toLocaleString('en-IN', {
       minimumFractionDigits: 2,
@@ -127,6 +128,7 @@ export async function createAgreement(
       customerPhone: input.customerPhone,
       customerEmail: input.customerEmail,
       packageType: input.packageType,
+      customService,
       destination: input.destination,
       price: input.price.toFixed(2),
       currency: input.currency,
@@ -277,6 +279,7 @@ export async function listAgreements(
       OR: [
         { customerName: { contains: q } }, // MySQL's default collation is case-insensitive
         { customerPhone: { contains: q.replace(/[\s-]/g, '') } },
+        { customService: { contains: q } },
         { id: q },
       ],
     }),
@@ -438,4 +441,71 @@ export async function resendLink(id: string, userId: string, ctx: RequestContext
     );
   });
   return { sent: await sendSigningLink(id, token, ctx) };
+}
+
+/** Emails a link to view/download the signed agreement PDF (never the video). */
+export async function sendSignedCopyEmail(
+  agreementId: string,
+  token: string,
+  signedAt: Date,
+  ctx: RequestContext,
+): Promise<boolean> {
+  const email = getEmail();
+  const a = await prisma.agreement.findUniqueOrThrow({ where: { id: agreementId } });
+  if (!a.customerEmail) return false;
+  try {
+    const msg = signedAgreementEmail({
+      name: a.customerName,
+      business: env.BUSINESS_NAME,
+      link: signedCopyLink(token),
+      signedAt: istDateTime(signedAt),
+      agreementId: a.id,
+      support: env.SUPPORT_EMAIL,
+    });
+    const { messageId } = await email.send({
+      to: { email: a.customerEmail, name: a.customerName },
+      ...msg,
+    });
+    await prisma.$transaction(async (tx) => {
+      await tx.agreement.update({
+        where: { id: agreementId },
+        data: { signedCopySentAt: new Date() },
+      });
+      await appendAuditEvent(
+        agreementId,
+        'SIGNED_COPY_SENT',
+        ctx,
+        { channel: 'email', provider: email.name, to: a.customerEmail, messageId },
+        tx,
+      );
+    });
+    return true;
+  } catch (err) {
+    logger.error({ err: (err as Error).message, agreementId }, 'sending signed copy email failed');
+    await appendAuditEvent(agreementId, 'SIGNED_COPY_FAILED', ctx, {
+      channel: 'email',
+      provider: email.name,
+      error: (err as Error).message.slice(0, 200),
+    });
+    return false;
+  }
+}
+
+export async function resendSignedCopy(id: string, userId: string, ctx: RequestContext) {
+  const a = await getAgreementOrThrow(id);
+  if (a.purgedAt) throw new HttpError(409, 'This agreement was purged.', 'PURGED');
+  if (a.status !== 'SIGNED' || !a.signedPdfKey || !a.signedAt) {
+    throw new HttpError(409, 'This agreement is not signed yet.', 'NOT_SIGNED');
+  }
+  if (!a.customerEmail) {
+    throw new HttpError(400, 'Customer has no email address.', 'NO_EMAIL');
+  }
+  const { token, hash } = generateToken();
+  await prisma.agreement.update({
+    where: { id },
+    data: { signedCopyTokenHash: hash },
+  });
+  const sent = await sendSignedCopyEmail(id, token, a.signedAt, ctx);
+  logger.info({ agreementId: id, userId, sent }, 'resent signed copy email');
+  return { sent };
 }

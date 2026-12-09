@@ -89,6 +89,13 @@ export function useAgreementActions(id: string) {
         }),
       onSuccess: (r) => done(r.agreement),
     }),
+    resendSignedCopy: useMutation({
+      mutationFn: () =>
+        api<{ sent: boolean; agreement: AgreementDetail }>(`/agreements/${id}/resend-signed-copy`, {
+          method: 'POST',
+        }),
+      onSuccess: (r) => done(r.agreement),
+    }),
     verify: useMutation({
       mutationFn: () =>
         api<IntegrityResult>(`/agreements/${id}/verify-integrity`, { method: 'POST' }),

@@ -12,12 +12,14 @@ import { LoginPage } from './pages/LoginPage';
 import { NewAgreementPage } from './pages/NewAgreementPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { SignPage } from './sign/SignPage';
+import { SignedCopyPage } from './sign/SignedCopyPage';
 
 export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/sign/:token" element={<SignPage />} />
+      <Route path="/signed/:token" element={<SignedCopyPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<DashboardLayout />}>

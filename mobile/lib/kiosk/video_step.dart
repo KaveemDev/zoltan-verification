@@ -1,9 +1,10 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
 
 import 'package:camera/camera.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 
 import '../api.dart';
 import '../ui.dart';
@@ -32,6 +33,8 @@ class _VideoStepState extends State<VideoStep> {
   Timer? _timer;
   XFile? _file;
   double _duration = 0;
+  double? _uploadProgress;
+  String _uploadStatus = 'Preparing video…';
 
   @override
   void dispose() {
@@ -97,19 +100,27 @@ class _VideoStepState extends State<VideoStep> {
   Future<void> _stop() async {
     if (_phase != _Phase.recording) return;
     _timer?.cancel();
-    setState(() => _phase = _Phase.uploading);
+    setState(() {
+      _phase = _Phase.uploading;
+      _uploadProgress = null;
+      _uploadStatus = 'Preparing video…';
+    });
     _duration = _secs + 0.5;
     _file = await _cam!.stopVideoRecording();
+    if (!mounted) return;
     await _upload();
   }
 
   Future<void> _upload() async {
     setState(() {
       _phase = _Phase.uploading;
+      _uploadProgress = null;
+      _uploadStatus = 'Preparing video…';
       _err = '';
     });
     try {
       final bytes = await _file!.readAsBytes();
+      final hash = await Isolate.run(() => sha256.convert(bytes).toString());
       final p = await widget.authed(
         () async =>
             await widget.api.call(
@@ -120,20 +131,54 @@ class _VideoStepState extends State<VideoStep> {
                     'mimeType': 'video/mp4',
                     'sizeBytes': bytes.length,
                     'durationSec': _duration,
-                    'sha256': sha256.convert(bytes).toString(),
+                    'sha256': hash,
                   },
                 )
                 as Map<String, dynamic>,
       );
-      final put = await http.put(
-        Uri.parse(p['uploadUrl']),
-        headers: Map<String, String>.from(p['headers']),
-        body: bytes,
-      );
-      if (put.statusCode >= 300) throw Exception('upload ${put.statusCode}');
+      if (mounted) {
+        setState(() {
+          _uploadProgress = 0;
+          _uploadStatus = 'Uploading video… 0%';
+        });
+      }
+      final client = HttpClient();
+      try {
+        final req = await client.putUrl(Uri.parse(p['uploadUrl']));
+        req.contentLength = bytes.length;
+        for (final e in Map<String, String>.from(p['headers']).entries) {
+          req.headers.set(e.key, e.value);
+        }
+        const chunkSize = 64 * 1024;
+        var sent = 0;
+        while (sent < bytes.length) {
+          final end = (sent + chunkSize < bytes.length) ? sent + chunkSize : bytes.length;
+          req.add(bytes.sublist(sent, end));
+          sent = end;
+          if (mounted) {
+            final pct = ((sent / bytes.length) * 100).round();
+            setState(() {
+              _uploadProgress = sent / bytes.length;
+              _uploadStatus = 'Uploading video… $pct%';
+            });
+          }
+          await req.flush();
+        }
+        final res = await req.close();
+        if (res.statusCode >= 300) throw Exception('upload ${res.statusCode}');
+      } finally {
+        client.close();
+      }
+      if (mounted) {
+        setState(() {
+          _uploadProgress = null;
+          _uploadStatus = 'Saving video…';
+        });
+      }
       await widget.authed(
         () => widget.api.call('/video/confirm', post: true, auth: true, body: {'uploadId': p['uploadId']}),
       );
+      if (!mounted) return;
       widget.onDone();
     } on ApiError catch (e) {
       if (mounted) {
@@ -209,8 +254,29 @@ class _VideoStepState extends State<VideoStep> {
               onPressed: _secs >= _minSec ? _stop : null,
               child: Text(_secs >= _minSec ? 'Stop  ($_secs s)' : 'Recording $_secs s – keep going…'),
             ),
-            _Phase.uploading => const Column(
-              children: [CircularProgressIndicator(), SizedBox(height: 12), Body('Uploading…')],
+            _Phase.uploading => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Column(
+                children: [
+                  const SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: CircularProgressIndicator(strokeWidth: 4),
+                  ),
+                  gap(16),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: _uploadProgress,
+                      minHeight: 8,
+                    ),
+                  ),
+                  gap(12),
+                  Body(_uploadStatus),
+                  gap(4),
+                  const Body('Please keep this screen open until the upload finishes.', muted: true),
+                ],
+              ),
             ),
             _Phase.failed => Column(
               children: [

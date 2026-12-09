@@ -251,7 +251,7 @@ export function VideoStep({
             className="aspect-[3/4] w-full rounded-xl bg-black object-cover"
           />
           {phase.k === 'uploading' ? (
-            <div aria-live="polite">
+            <div aria-live="polite" className="space-y-2.5 py-2">
               <div
                 className="h-3 overflow-hidden rounded-full bg-slate-200"
                 role="progressbar"
@@ -260,14 +260,19 @@ export function VideoStep({
                 aria-valuenow={phase.percent ?? 0}
               >
                 <div
-                  className="h-full bg-brand-600 transition-all"
-                  style={{ width: `${phase.percent ?? 0}%` }}
+                  className={`h-full bg-brand-600 transition-all ${
+                    phase.percent === null || phase.percent === 100 ? 'animate-pulse' : ''
+                  }`}
+                  style={{ width: `${phase.percent ?? 35}%` }}
                 />
               </div>
-              <p className="mt-2 text-center">
+              <p className="flex items-center justify-center gap-2 text-center font-medium text-slate-700">
+                <span className="size-4 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" />
                 {phase.percent === null
                   ? copy.video.preparing
-                  : fill(copy.video.uploading, { percent: phase.percent })}
+                  : phase.percent === 100
+                    ? 'Finalizing upload…'
+                    : fill(copy.video.uploading, { percent: phase.percent })}
               </p>
             </div>
           ) : (

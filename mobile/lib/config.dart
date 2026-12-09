@@ -19,7 +19,7 @@ class KioskConfig {
     this.defaultDestination = '',
     this.packages = const ['VISA', 'TRAVEL', 'BOTH'],
     this.defaultPackage = 'VISA',
-    this.prices = const {'VISA': 0, 'TRAVEL': 0, 'BOTH': 0},
+    this.prices = const {'VISA': 0, 'TRAVEL': 0, 'BOTH': 0, 'OTHER': 0},
     this.currency = 'INR',
     this.askNotes = false,
     this.doneSeconds = 30,

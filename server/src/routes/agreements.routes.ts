@@ -19,6 +19,7 @@ import {
   getAgreementOrThrow,
   listAgreements,
   resendLink,
+  resendSignedCopy,
 } from '../services/agreement.service.js';
 import { getMe } from '../services/auth.service.js';
 import { pdfUrl, streamEvidenceBundle, videoUrl } from '../services/evidence.service.js';
@@ -71,6 +72,11 @@ agreementsRouter.post('/:id/extend', async (req, res) => {
 
 agreementsRouter.post('/:id/resend', async (req, res) => {
   const { sent } = await resendLink(id(req.params), req.user!.sub, requestContext(req));
+  res.json({ sent, agreement: await getAgreementDetail(id(req.params)) });
+});
+
+agreementsRouter.post('/:id/resend-signed-copy', async (req, res) => {
+  const { sent } = await resendSignedCopy(id(req.params), req.user!.sub, requestContext(req));
   res.json({ sent, agreement: await getAgreementDetail(id(req.params)) });
 });
 

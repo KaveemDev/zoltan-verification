@@ -15,4 +15,7 @@ export const EVENT_LABEL: Record<string, string> = {
   EXPIRY_EXTENDED: 'Link expiry extended',
   CANCELLED: 'Agreement cancelled',
   EXPIRED: 'Link expired',
+  SIGNED_COPY_SENT: 'Signed agreement emailed',
+  SIGNED_COPY_FAILED: 'Emailing signed agreement failed',
+  SIGNED_COPY_OPENED: 'Customer opened signed agreement email',
 };

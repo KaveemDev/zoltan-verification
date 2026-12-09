@@ -11,16 +11,18 @@ import {
   type PublicAgreementInfo,
   type SignErrorCode,
   type SignEvent,
+  type SignedCopyView,
   type SigningDocument,
 } from '../shared/index.js';
 import { prisma } from '../db.js';
 import { env } from '../env.js';
 import { HttpError } from '../errors.js';
-import { sha256Hex } from '../lib/crypto.js';
+import { generateToken, sha256Hex } from '../lib/crypto.js';
 import { logger } from '../logger.js';
 import { otpEmail } from '../messaging/emails.js';
 import { getEmail, getSms } from '../messaging/index.js';
 import { safeEqual } from '../middleware/csrf.js';
+import { sendSignedCopyEmail } from './agreement.service.js';
 import { appendAuditEvent, type RequestContext } from './audit.service.js';
 import { assertPng, buildSignedPdf } from './signed-pdf.service.js';
 import { getObjectBytes, keys, presignGet, putObject } from './storage.service.js';
@@ -98,13 +100,14 @@ export async function openAgreement(
     });
     await appendAuditEvent(a.id, 'OPENED', ctx, {}, tx);
   });
-  const target = codeTarget(a);
+  const target = codeSummary(a);
   return {
     businessName: env.BUSINESS_NAME,
     customerName: a.customerName,
     codeChannel: target.channel,
     codeDestination: target.masked,
     packageType: a.packageType,
+    customService: a.customService ?? null,
     destination: a.destination,
     expiresAt: a.tokenExpiresAt!.toISOString(),
   };
@@ -112,24 +115,45 @@ export async function openAgreement(
 
 // ---------- OTP ----------
 
+type OtpTarget = { channel: 'sms' | 'email'; to: string; masked: string };
+
 /**
- * SMS for numbers in SMS_COUNTRY_CODES (DLT-registered, cheap), email for everyone else
- * (international SMS costs several times more). Falls back to SMS if there is no email.
+ * Returns all available OTP delivery targets (both mobile SMS and email when present)
+ * so the same 6-digit code is sent to both channels.
  */
-export function codeTarget(a: Pick<Agreement, 'customerPhone' | 'customerEmail'>) {
-  const sms = env.SMS_COUNTRY_CODES.some((c) => a.customerPhone.startsWith(c)) || !a.customerEmail;
-  if (sms)
-    return {
-      channel: 'sms' as const,
+export function codeTargets(a: Pick<Agreement, 'customerPhone' | 'customerEmail'>): OtpTarget[] {
+  const targets: OtpTarget[] = [];
+  if (a.customerPhone) {
+    targets.push({
+      channel: 'sms',
       to: a.customerPhone,
       masked: `••••${a.customerPhone.slice(-4)}`,
+    });
+  }
+  if (a.customerEmail) {
+    const [user = '', domain = ''] = a.customerEmail.split('@');
+    targets.push({
+      channel: 'email',
+      to: a.customerEmail,
+      masked: `${user.slice(0, 1)}•••@${domain}`,
+    });
+  }
+  return targets;
+}
+
+export function codeSummary(a: Pick<Agreement, 'customerPhone' | 'customerEmail'>) {
+  const targets = codeTargets(a);
+  const sms = targets.find((t) => t.channel === 'sms');
+  const email = targets.find((t) => t.channel === 'email');
+  if (sms && email) {
+    return {
+      channel: 'both' as const,
+      to: `${sms.to}, ${email.to}`,
+      masked: `${sms.masked} and ${email.masked}`,
     };
-  const [user = '', domain = ''] = a.customerEmail!.split('@');
-  return {
-    channel: 'email' as const,
-    to: a.customerEmail!,
-    masked: `${user.slice(0, 1)}•••@${domain}`,
-  };
+  }
+  const single = targets[0]!;
+  return { channel: single.channel, to: single.to, masked: single.masked };
 }
 
 /** Keyed hash: a leaked DB row can't be brute-forced offline over the 10^6 code space. */
@@ -167,41 +191,53 @@ export async function sendOtp(a: Agreement, ctx: RequestContext): Promise<OtpSen
     data: { consumedAt: new Date(now) },
   });
 
-  const target = codeTarget(a);
-  const provider = target.channel === 'sms' ? getSms() : getEmail();
-  let messageId: string;
-  try {
-    ({ messageId } =
-      target.channel === 'sms'
-        ? await getSms().sendOtp(target.to, code)
-        : await getEmail().send({
-            to: { email: target.to, name: a.customerName },
-            ...otpEmail({ business: env.BUSINESS_NAME, code, support: env.SUPPORT_EMAIL }),
-          }));
-  } catch (err) {
+  const targets = codeTargets(a);
+  const results = await Promise.allSettled(
+    targets.map(async (target) => {
+      const provider = target.channel === 'sms' ? getSms() : getEmail();
+      const { messageId } =
+        target.channel === 'sms'
+          ? await getSms().sendOtp(target.to, code)
+          : await getEmail().send({
+              to: { email: target.to, name: a.customerName },
+              ...otpEmail({ business: env.BUSINESS_NAME, code, support: env.SUPPORT_EMAIL }),
+            });
+      return { channel: target.channel, to: target.to, provider: provider.name, messageId };
+    }),
+  );
+
+  const succeeded: { channel: 'sms' | 'email'; to: string; provider: string; messageId: string }[] = [];
+  const failed: { channel: 'sms' | 'email'; to: string; error: string }[] = [];
+  results.forEach((r, i) => {
+    const t = targets[i]!;
+    if (r.status === 'fulfilled') {
+      succeeded.push(r.value);
+    } else {
+      const msg = r.reason instanceof Error ? r.reason.message : String(r.reason);
+      failed.push({ channel: t.channel, to: t.to, error: msg.slice(0, 200) });
+      logger.error(
+        { err: msg, agreementId: a.id, channel: t.channel },
+        'sending OTP failed on channel',
+      );
+    }
+  });
+
+  if (succeeded.length === 0) {
     // The code never reached anyone: drop it so the resend cooldown doesn't block a retry.
     await prisma.otpChallenge.deleteMany({ where: { id: challenge.id } });
-    logger.error(
-      {
-        err: (err as Error).message,
-        agreementId: a.id,
-        channel: target.channel,
-        provider: provider.name,
-      },
-      'sending OTP failed',
-    );
     throw signError(
       502,
       'OTP_SEND_FAILED',
       "We couldn't send your code right now. Please try again in a minute, or ask our staff for help.",
     );
   }
+
   await appendAuditEvent(a.id, 'OTP_SENT', ctx, {
     challengeId: challenge.id,
-    channel: target.channel,
-    to: target.to,
-    provider: provider.name,
-    messageId,
+    channel: succeeded.length > 1 ? 'both' : succeeded[0]!.channel,
+    channels: succeeded.map((s) => s.channel),
+    deliveries: succeeded,
+    ...(failed.length > 0 && { failed }),
   });
   return {
     expiresAt: challenge.expiresAt.toISOString(),
@@ -240,7 +276,7 @@ export async function verifyOtp(
       where: { id: a.id, status: { in: ['DRAFT', 'SENT', 'OPENED'] } },
       data: { status: 'VERIFIED' },
     });
-    const { channel, to } = codeTarget(a);
+    const { channel, to } = codeSummary(a);
     await appendAuditEvent(
       a.id,
       'OTP_VERIFIED',
@@ -307,6 +343,7 @@ export async function getDocument(a: Agreement): Promise<SigningDocument> {
   return {
     pdfUrl: await presignGet(a.originalPdfKey!, 5 * 60, 'application/pdf'),
     packageType: a.packageType,
+    customService: a.customService ?? null,
     destination: a.destination,
     price: a.price.toFixed(2),
     currency: a.currency,
@@ -417,10 +454,17 @@ export async function completeSigning(
   const signedPdfKey = keys.signedPdf(a.id, randomUUID());
   await putObject(signedPdfKey, signed, 'application/pdf');
 
+  const { token: copyToken, hash: copyTokenHash } = generateToken();
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.agreement.updateMany({
       where: { id: a.id, signedAt: null, status: { in: ['DRAFT', 'SENT', 'OPENED', 'VERIFIED'] } },
-      data: { status: 'SIGNED', signedAt, signedPdfKey, signedPdfSha256 },
+      data: {
+        status: 'SIGNED',
+        signedAt,
+        signedPdfKey,
+        signedPdfSha256,
+        signedCopyTokenHash: copyTokenHash,
+      },
     });
     if (!count) throw signError(409, 'ALREADY_SIGNED', 'This agreement has already been signed.');
     await appendAuditEvent(
@@ -440,11 +484,50 @@ export async function completeSigning(
       tx,
     );
   });
+  if (a.customerEmail) {
+    await sendSignedCopyEmail(a.id, copyToken, signedAt, ctx);
+  }
   return { agreementId: a.id, signedAt: signedAt.toISOString() };
+}
+
+/** Public view for a customer's emailed signed-agreement link (PDF only, never video). */
+export async function openSignedCopy(token: string, ctx: RequestContext): Promise<SignedCopyView> {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    throw signError(404, 'LINK_INVALID', 'This link is not valid.');
+  }
+  const a = await prisma.agreement.findUnique({ where: { signedCopyTokenHash: sha256Hex(token) } });
+  if (!a) throw signError(404, 'LINK_INVALID', 'This link is not valid.');
+  if (a.purgedAt || a.status !== 'SIGNED' || !a.signedPdfKey || !a.signedAt) {
+    throw signError(410, 'LINK_EXPIRED', 'This link is no longer available.');
+  }
+  await prisma.$transaction(async (tx) => {
+    if (a.signedCopyOpenedAt) return;
+    await tx.agreement.update({
+      where: { id: a.id },
+      data: { signedCopyOpenedAt: new Date() },
+    });
+    await appendAuditEvent(a.id, 'SIGNED_COPY_OPENED', ctx, {}, tx);
+  });
+  const [pdfUrl, downloadUrl] = await Promise.all([
+    presignGet(a.signedPdfKey, 5 * 60, 'application/pdf'),
+    presignGet(a.signedPdfKey, 5 * 60, 'application/pdf', `agreement-${a.id}-signed.pdf`),
+  ]);
+  return {
+    businessName: env.BUSINESS_NAME,
+    customerName: a.customerName,
+    agreementId: a.id,
+    packageType: a.packageType,
+    customService: a.customService ?? null,
+    destination: a.destination,
+    signedAt: a.signedAt.toISOString(),
+    pdfUrl,
+    downloadUrl,
+  };
 }
 
 /** e.g. "SMS code to +919876543210". Older events (before channels were recorded) were SMS to the phone. */
 function describeVerification(metadata: unknown, phone: string) {
   const m = (metadata ?? {}) as { channel?: string; to?: string };
+  if (m.channel === 'both') return `SMS & Email code to ${m.to}`;
   return m.channel === 'email' ? `Email code to ${m.to}` : `SMS code to ${m.to ?? phone}`;
 }

@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   createAgreementSchema,
+  formatPackageLabel,
   PackageType,
   type CreateAgreement,
   type CreateAgreementInput,
@@ -16,10 +17,11 @@ const PACKAGES: Record<PackageType, [string, string]> = {
   VISA: ['Visa', 'Application and documents'],
   TRAVEL: ['Travel', 'Flights, stay and insurance'],
   BOTH: ['Visa + Travel', 'Everything end to end'],
+  OTHER: ['Other', 'Custom service'],
 };
 const FLOW: [string, string][] = [
   ['Opens the emailed link', 'On any phone or laptop'],
-  ['Confirms with a one-time code', 'Sent by SMS to their mobile'],
+  ['Confirms with a one-time code', 'Sent by SMS and email'],
   ['Reads the agreement', 'The full PDF'],
   ['Records a short video', 'Says they agree, on camera'],
   ['Signs', 'You get the signed PDF here'],
@@ -176,7 +178,7 @@ export function NewAgreementPage() {
             <div
               role="radiogroup"
               aria-label="Package type"
-              className="grid gap-2.5 sm:grid-cols-3"
+              className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
             >
               {PackageType.options.map((p) => (
                 <label
@@ -196,6 +198,21 @@ export function NewAgreementPage() {
                 </label>
               ))}
             </div>
+            {v.packageType === 'OTHER' && (
+              <Field
+                id="customService"
+                label="Service name"
+                hint="e.g. Passport renewal, Attestation, Travel insurance"
+                error={errors.customService?.message}
+              >
+                <input
+                  {...register('customService')}
+                  {...a11y('customService')}
+                  placeholder="Enter the service name"
+                  className={input}
+                />
+              </Field>
+            )}
             <div className="grid gap-4 sm:grid-cols-[2fr_1fr_1fr]">
               <Field
                 id="destination"
@@ -288,7 +305,7 @@ export function NewAgreementPage() {
                   ['Customer', v.customerName || '—'],
                   [
                     'Package',
-                    `${PACKAGES[v.packageType as PackageType]?.[0] ?? '—'}${v.destination ? ` · ${v.destination}` : ''}`,
+                    `${v.packageType ? formatPackageLabel(v.packageType as PackageType, v.customService) : '—'}${v.destination ? ` · ${v.destination}` : ''}`,
                   ],
                   ['Template', template ? `${template.name} v${template.version}` : '—'],
                 ] as const

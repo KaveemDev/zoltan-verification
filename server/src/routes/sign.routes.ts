@@ -15,6 +15,7 @@ import {
   completeSigning,
   getDocument,
   openAgreement,
+  openSignedCopy,
   recordEvent,
   resolveToken,
   sendOtp,
@@ -59,6 +60,10 @@ export function signRouter() {
   const r = Router();
   r.use(limiter(120, 1)); // per IP, all public endpoints
   const perTokenAll = limiter(300, 60, true);
+
+  r.get('/copy/:token', perTokenAll, async (req, res) => {
+    res.json(await openSignedCopy(String(req.params.token), requestContext(req)));
+  });
 
   r.get('/:token', perTokenAll, async (req, res) => {
     res.json(await openAgreement(String(req.params.token), requestContext(req)));

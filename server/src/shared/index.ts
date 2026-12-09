@@ -18,8 +18,23 @@ export const AgreementStatus = z.enum([
 ]);
 export type AgreementStatus = z.infer<typeof AgreementStatus>;
 
-export const PackageType = z.enum(['VISA', 'TRAVEL', 'BOTH']);
+export const PackageType = z.enum(['VISA', 'TRAVEL', 'BOTH', 'OTHER']);
 export type PackageType = z.infer<typeof PackageType>;
+
+export function formatPackageLabel(
+  packageType: PackageType,
+  customService?: string | null,
+  style: 'title' | 'sentence' = 'title',
+): string {
+  if (packageType === 'OTHER') {
+    const trimmed = customService?.trim();
+    return trimmed || (style === 'sentence' ? 'service' : 'Other');
+  }
+  if (style === 'sentence') {
+    return packageType === 'VISA' ? 'visa' : packageType === 'TRAVEL' ? 'travel' : 'visa and travel';
+  }
+  return packageType === 'VISA' ? 'Visa' : packageType === 'TRAVEL' ? 'Travel' : 'Visa + Travel';
+}
 
 /** E.164: +, country code, up to 15 digits total. */
 export const e164 = z
@@ -56,15 +71,19 @@ export const AuditEventType = z.enum([
   'EXPIRY_EXTENDED',
   'CANCELLED',
   'EXPIRED',
+  'SIGNED_COPY_SENT',
+  'SIGNED_COPY_FAILED',
+  'SIGNED_COPY_OPENED',
 ]);
 export type AuditEventType = z.infer<typeof AuditEventType>;
 
-export const createAgreementSchema = z.object({
+export const createAgreementBaseSchema = z.object({
   customerName: z.string().trim().min(2, 'Enter the full name').max(120),
   customerPhone: e164,
   // The signing link is sent by email.
   customerEmail: z.string().trim().toLowerCase().email('Enter a valid email'),
   packageType: PackageType,
+  customService: z.string().trim().max(120).optional(),
   destination: z.string().trim().min(2, 'Enter the destination country').max(80),
   price: z.coerce
     .number<string | number>({ error: 'Enter the price' })
@@ -78,6 +97,15 @@ export const createAgreementSchema = z.object({
     .regex(/^[A-Z]{3}$/, 'Use a 3-letter code, e.g. INR'),
   templateId: z.string().min(1, 'Choose a template'),
   notes: z.string().trim().max(2000).optional(),
+});
+export const createAgreementSchema = createAgreementBaseSchema.superRefine((data, ctx) => {
+  if (data.packageType === 'OTHER' && (!data.customService || data.customService.length < 2)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['customService'],
+      message: 'Enter the service name',
+    });
+  }
 });
 export type CreateAgreementInput = z.input<typeof createAgreementSchema>;
 export type CreateAgreement = z.output<typeof createAgreementSchema>;
@@ -109,10 +137,13 @@ export interface AgreementListItem {
   customerName: string;
   customerPhone: string;
   packageType: PackageType;
+  customService: string | null;
   destination: string;
   status: AgreementStatus;
   createdAt: string;
   tokenExpiresAt: string | null;
+  signedCopySentAt: string | null;
+  signedCopyOpenedAt: string | null;
 }
 
 export interface Paginated<T> {
@@ -160,16 +191,17 @@ export const deviceInfoSchema = z.object({
 });
 export type DeviceInfo = z.infer<typeof deviceInfoSchema>;
 
-export type CodeChannel = 'sms' | 'email';
+export type CodeChannel = 'sms' | 'email' | 'both';
 
 export interface PublicAgreementInfo {
   businessName: string;
   customerName: string;
-  /** Where the one-time code goes: SMS for countries in SMS_COUNTRY_CODES, email otherwise. */
+  /** Where the one-time code goes: SMS, email, or both. */
   codeChannel: CodeChannel;
-  /** Masked destination, e.g. "••••3210" or "a•••@gmail.com". */
+  /** Masked destination, e.g. "••••3210", "a•••@gmail.com", or "••••3210 and a•••@gmail.com". */
   codeDestination: string;
   packageType: PackageType;
+  customService: string | null;
   destination: string;
   expiresAt: string;
 }
@@ -191,10 +223,23 @@ export interface OtpVerifyResult {
 export interface SigningDocument {
   pdfUrl: string;
   packageType: PackageType;
+  customService: string | null;
   destination: string;
   price: string;
   currency: string;
   progress: { viewed: boolean; recordingConsented: boolean; videoRecorded: boolean };
+}
+
+export interface SignedCopyView {
+  businessName: string;
+  customerName: string;
+  agreementId: string;
+  packageType: PackageType;
+  customService: string | null;
+  destination: string;
+  signedAt: string;
+  pdfUrl: string;
+  downloadUrl: string;
 }
 
 export const signEventSchema = z.discriminatedUnion('type', [
