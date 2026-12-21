@@ -6,6 +6,9 @@ import type {
   AgreementDraft,
   AgreementListItem,
   CreateAgreement,
+  CreateSatisfactionLetter,
+  DocumentType,
+  FollowUpLetterSummary,
   ListAgreementsQuery,
   Paginated,
 } from '../shared/index.js';
@@ -30,6 +33,8 @@ export const TEMPLATE_PLACEHOLDERS = [
   'customerName',
   'customerPhone',
   'customerEmail',
+  'passportNumber',
+  'place',
   'packageType',
   'destination',
   'price',
@@ -52,6 +57,8 @@ export const signedCopyLink = (token: string) => `${env.WEB_URL}/signed/${token}
 
 const listSelect = {
   id: true,
+  documentType: true,
+  parentAgreementId: true,
   customerName: true,
   customerPhone: true,
   packageType: true,
@@ -64,10 +71,19 @@ const listSelect = {
   signedCopyOpenedAt: true,
 } satisfies Prisma.AgreementSelect;
 
-type ListRow = Prisma.AgreementGetPayload<{ select: typeof listSelect }>;
+type ListRow = Omit<
+  Prisma.AgreementGetPayload<{ select: typeof listSelect }>,
+  'documentType' | 'parentAgreementId'
+> & {
+  documentType?: DocumentType;
+  parentAgreementId?: string | null;
+};
+
 // Explicit fields, never a spread: callers pass full rows that hold the token hash and storage keys.
 const toListItem = (a: ListRow): AgreementListItem => ({
   id: a.id,
+  documentType: a.documentType ?? 'AGREEMENT',
+  parentAgreementId: a.parentAgreementId ?? null,
   customerName: a.customerName,
   customerPhone: a.customerPhone,
   packageType: a.packageType,
@@ -78,6 +94,22 @@ const toListItem = (a: ListRow): AgreementListItem => ({
   tokenExpiresAt: a.tokenExpiresAt?.toISOString() ?? null,
   signedCopySentAt: a.signedCopySentAt?.toISOString() ?? null,
   signedCopyOpenedAt: a.signedCopyOpenedAt?.toISOString() ?? null,
+});
+
+const toFollowUpSummary = (a: {
+  id: string;
+  status: AgreementListItem['status'];
+  createdAt: Date;
+  signedAt: Date | null;
+  passportNumber?: string | null;
+  place?: string | null;
+}): FollowUpLetterSummary => ({
+  id: a.id,
+  status: a.status,
+  createdAt: a.createdAt.toISOString(),
+  signedAt: a.signedAt?.toISOString() ?? null,
+  passportNumber: a.passportNumber ?? null,
+  place: a.place ?? null,
 });
 
 /**
@@ -97,6 +129,13 @@ export async function createAgreement(
     where: { id: input.templateId, active: true },
   });
   if (!template) throw new HttpError(400, 'Template not found or inactive', 'TEMPLATE_NOT_FOUND');
+  if (template.documentType === 'SATISFACTION_LETTER') {
+    throw new HttpError(
+      400,
+      'Choose a Visa/Travel Agreement template for a new agreement.',
+      'TEMPLATE_TYPE_MISMATCH',
+    );
+  }
 
   const id = randomUUID();
   const now = new Date();
@@ -124,6 +163,7 @@ export async function createAgreement(
   await prisma.agreement.create({
     data: {
       id,
+      documentType: 'AGREEMENT',
       customerName: input.customerName,
       customerPhone: input.customerPhone,
       customerEmail: input.customerEmail,
@@ -141,6 +181,112 @@ export async function createAgreement(
     },
   });
   return { id, html, footer: `${env.BUSINESS_NAME} · Agreement ${id}` };
+}
+
+/**
+ * Step 1 of 2 for a post-casework Customer Satisfaction Letter linked to a signed agreement.
+ * Reuses the exact same PDF upload, OTP verification, video recording, signing, and audit flow.
+ */
+export async function createSatisfactionLetter(
+  parentAgreementId: string,
+  input: CreateSatisfactionLetter,
+  userId: string,
+): Promise<AgreementDraft> {
+  const parent = await getAgreementOrThrow(parentAgreementId);
+  if (parent.purgedAt) {
+    throw new HttpError(409, 'This agreement was purged.', 'PURGED');
+  }
+  if ((parent.documentType ?? 'AGREEMENT') !== 'AGREEMENT') {
+    throw new HttpError(
+      400,
+      'Satisfaction letters can only be sent from an original agreement.',
+      'INVALID_PARENT',
+    );
+  }
+  if (parent.status !== 'SIGNED') {
+    throw new HttpError(
+      409,
+      'The customer must sign the original agreement before sending a satisfaction letter.',
+      'NOT_SIGNED',
+    );
+  }
+
+  const template = input.templateId
+    ? await prisma.agreementTemplate.findFirst({
+        where: { id: input.templateId, active: true },
+      })
+    : await prisma.agreementTemplate.findFirst({
+        where: { documentType: 'SATISFACTION_LETTER', active: true },
+        orderBy: [{ name: 'asc' }, { version: 'desc' }],
+      });
+  if (!template) {
+    throw new HttpError(
+      400,
+      'No active Customer Satisfaction Letter template found. Ask an admin to create or activate one.',
+      'TEMPLATE_NOT_FOUND',
+    );
+  }
+  if (template.documentType && template.documentType !== 'SATISFACTION_LETTER') {
+    throw new HttpError(
+      400,
+      'Choose a Customer Satisfaction Letter template.',
+      'TEMPLATE_TYPE_MISMATCH',
+    );
+  }
+
+  const id = randomUUID();
+  const now = new Date();
+  const passportNumber = input.passportNumber?.trim() || null;
+  const place = input.place?.trim() || null;
+  const html = fillTemplate(template.bodyHtml, {
+    businessName: env.BUSINESS_NAME,
+    customerName: parent.customerName,
+    customerPhone: parent.customerPhone,
+    customerEmail: input.customerEmail,
+    passportNumber: passportNumber ?? '—',
+    place: place ?? '—',
+    packageType: formatPackageLabel(parent.packageType, parent.customService, 'title'),
+    destination: parent.destination,
+    price: Number(
+      typeof parent.price === 'object' && parent.price !== null && 'toFixed' in parent.price
+        ? parent.price.toFixed(2)
+        : parent.price,
+    ).toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }),
+    currency: parent.currency,
+    notes: input.notes || 'None',
+    agreementId: id,
+    date: istDate(now),
+    issuedBy:
+      (await prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name ?? '',
+  });
+
+  await prisma.agreement.create({
+    data: {
+      id,
+      documentType: 'SATISFACTION_LETTER',
+      parentAgreementId: parent.id,
+      customerName: parent.customerName,
+      customerPhone: parent.customerPhone,
+      customerEmail: input.customerEmail,
+      passportNumber,
+      place,
+      packageType: parent.packageType,
+      customService: parent.customService,
+      destination: parent.destination,
+      price: parent.price,
+      currency: parent.currency,
+      notes: input.notes,
+      templateId: template.id,
+      templateVersion: template.version,
+      status: 'DRAFT',
+      createdById: userId,
+      createdAt: now,
+    },
+  });
+  return { id, html, footer: `${env.BUSINESS_NAME} · Satisfaction Letter ${id}` };
 }
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
@@ -197,6 +343,8 @@ export async function attachOriginalPdf(
       {
         createdById: a.createdById,
         uploadedById: userId,
+        documentType: a.documentType ?? 'AGREEMENT',
+        ...(a.parentAgreementId && { parentAgreementId: a.parentAgreementId }),
         templateId: a.templateId,
         templateVersion: a.templateVersion,
         originalPdfSha256,
@@ -230,6 +378,7 @@ async function sendSigningLink(
       link: signingLink(token),
       expiresAt: istDateTime(a.tokenExpiresAt!),
       support: env.SUPPORT_EMAIL,
+      isSatisfactionLetter: a.documentType === 'SATISFACTION_LETTER',
     });
     const { messageId } = await email.send({
       to: { email: a.customerEmail, name: a.customerName },
@@ -264,9 +413,11 @@ async function sendSigningLink(
 export async function listAgreements(
   raw: ListAgreementsQuery,
 ): Promise<Paginated<AgreementListItem>> {
-  const { q, status, packageType, from, to, page, pageSize } = listAgreementsQuery.parse(raw);
+  const { q, status, documentType, packageType, from, to, page, pageSize } =
+    listAgreementsQuery.parse(raw);
   const where: Prisma.AgreementWhereInput = {
     ...(status && { status }),
+    ...(documentType && { documentType }),
     ...(packageType && { packageType }),
     // Dates are picked in IST, the business's timezone.
     ...((from || to) && {
@@ -294,7 +445,42 @@ export async function listAgreements(
     }),
     prisma.agreement.count({ where }),
   ]);
-  return { items: items.map(toListItem), total, page, pageSize };
+  const parentIds = items
+    .filter((i) => (i.documentType ?? 'AGREEMENT') === 'AGREEMENT' && i.status === 'SIGNED')
+    .map((i) => i.id);
+  const latestByParent = new Map<string, FollowUpLetterSummary>();
+  if (parentIds.length > 0) {
+    const letters = await prisma.agreement.findMany({
+      where: {
+        parentAgreementId: { in: parentIds },
+        documentType: 'SATISFACTION_LETTER',
+      },
+      select: {
+        id: true,
+        parentAgreementId: true,
+        status: true,
+        createdAt: true,
+        signedAt: true,
+        passportNumber: true,
+        place: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    for (const l of letters) {
+      if (l.parentAgreementId && !latestByParent.has(l.parentAgreementId)) {
+        latestByParent.set(l.parentAgreementId, toFollowUpSummary(l));
+      }
+    }
+  }
+  return {
+    items: items.map((i) => ({
+      ...toListItem(i),
+      latestSatisfactionLetter: latestByParent.get(i.id) ?? null,
+    })),
+    total,
+    page,
+    pageSize,
+  };
 }
 
 // ---------- Staff: detail and actions ----------
@@ -314,9 +500,27 @@ export async function getAgreementDetail(id: string): Promise<AgreementDetail> {
     },
   });
   if (!a) throw new HttpError(404, 'Agreement not found', 'NOT_FOUND');
+  const followUpRows =
+    (a.documentType ?? 'AGREEMENT') === 'AGREEMENT'
+      ? await prisma.agreement.findMany({
+          where: { parentAgreementId: a.id, documentType: 'SATISFACTION_LETTER' },
+          select: {
+            id: true,
+            status: true,
+            createdAt: true,
+            signedAt: true,
+            passportNumber: true,
+            place: true,
+          },
+          orderBy: { createdAt: 'desc' },
+        })
+      : [];
+  const followUpLetters = followUpRows.map(toFollowUpSummary);
   return {
     ...toListItem(a),
     customerEmail: a.customerEmail,
+    passportNumber: a.passportNumber ?? null,
+    place: a.place ?? null,
     price: a.price.toFixed(2),
     currency: a.currency,
     notes: a.notes,
@@ -333,6 +537,8 @@ export async function getAgreementDetail(id: string): Promise<AgreementDetail> {
     videoSha256: a.videoSha256,
     videoMimeType: a.videoMimeType,
     videoDurationSec: a.videoDurationSec,
+    latestSatisfactionLetter: followUpLetters[0] ?? null,
+    followUpLetters,
     events: a.auditEvents.map((e) => ({
       id: e.id,
       seq: e.seq,
@@ -461,6 +667,7 @@ export async function sendSignedCopyEmail(
       signedAt: istDateTime(signedAt),
       agreementId: a.id,
       support: env.SUPPORT_EMAIL,
+      isSatisfactionLetter: a.documentType === 'SATISFACTION_LETTER',
     });
     const { messageId } = await email.send({
       to: { email: a.customerEmail, name: a.customerName },

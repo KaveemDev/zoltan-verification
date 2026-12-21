@@ -38,6 +38,11 @@ export function ReadStep({
     };
   }, [fullScreen]);
 
+  const isSatisfaction = doc.documentType === 'SATISFACTION_LETTER';
+  const summaryLines = isSatisfaction ? copy.satisfactionRead.summary : copy.read.summary;
+  const scrollHint = isSatisfaction ? copy.satisfactionRead.scrollHint : copy.read.scrollHint;
+  const loadFailedText = isSatisfaction ? copy.satisfactionRead.loadFailed : copy.read.loadFailed;
+  const consentLabel = isSatisfaction ? LEGAL_TEXT.satisfactionConsent : LEGAL_TEXT.agreementConsent;
   const vars = {
     business,
     package: formatPackageLabel(doc.packageType, doc.customService, 'sentence'),
@@ -64,11 +69,13 @@ export function ReadStep({
   return (
     <div className="space-y-4">
       <Card>
-        <h1 className="text-2xl font-semibold">{copy.read.title}</h1>
+        <h1 className="text-2xl font-semibold">
+          {isSatisfaction ? copy.satisfactionRead.title : copy.read.title}
+        </h1>
         <div className="rounded-xl bg-brand-50 p-4">
           <h2 className="mb-2 font-semibold">{copy.read.summaryTitle}</h2>
           <ul className="list-disc space-y-1 pl-5">
-            {copy.read.summary.map((s) => (
+            {(isSatisfaction ? copy.satisfactionRead.summary : summaryLines).map((s) => (
               <li key={s}>{fill(s, vars)}</li>
             ))}
           </ul>
@@ -77,7 +84,7 @@ export function ReadStep({
 
       {loadFailed ? (
         <Card>
-          <ErrorText>{copy.read.loadFailed}</ErrorText>
+          <ErrorText>{loadFailedText}</ErrorText>
           <SecondaryButton onClick={onReload} className="w-full">
             {copy.common.tryAgain}
           </SecondaryButton>
@@ -93,7 +100,7 @@ export function ReadStep({
           {fullScreen ? (
             <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2.5">
               <span className="text-sm font-medium text-slate-700">
-                {allRead ? fill(copy.read.pagesSeen, progress) : copy.read.scrollHint}
+                {allRead ? fill(copy.read.pagesSeen, progress) : scrollHint}
               </span>
               <button
                 type="button"
@@ -128,10 +135,10 @@ export function ReadStep({
 
       <div className="sticky bottom-0 space-y-3 bg-slate-50/95 py-3 backdrop-blur">
         <p className="text-center text-sm text-slate-600" aria-live="polite">
-          {allRead ? fill(copy.read.pagesSeen, progress) : copy.read.scrollHint}
+          {allRead ? fill(copy.read.pagesSeen, progress) : scrollHint}
         </p>
         <Checkbox id="agree-read" checked={agreed} onChange={setAgreed} disabled={!allRead}>
-          {LEGAL_TEXT.agreementConsent}
+          {consentLabel}
         </Checkbox>
         <ErrorText>{error}</ErrorText>
         <PrimaryButton onClick={next} disabled={!allRead || !agreed || busy}>

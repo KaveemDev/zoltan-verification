@@ -2,9 +2,13 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type RGB } from 'pdf-lib
 
 export interface SignatureDetails {
   agreementId: string;
+  documentLabel?: string;
+  declarationsHeading?: string;
   businessName: string;
   customerName: string;
   typedName: string;
+  passportNumber?: string | null;
+  place?: string | null;
   /** How the one-time code was delivered, e.g. "SMS code to +919876543210". */
   verifiedBy: string;
   otpVerifiedAt: Date;
@@ -17,7 +21,7 @@ export interface SignatureDetails {
   auditChainHead: string;
   legalTextVersion: string;
   agreementConsentText: string;
-  /** Client Declaration statements, all ticked by the customer before signing. */
+  /** Declaration/acknowledgement statements, all confirmed by the customer before signing. */
   declarations: string[];
 }
 
@@ -86,8 +90,9 @@ async function addVerificationPages(
 
   let page = doc.addPage(A4);
   let y = A4[1] - MARGIN.top;
+  const docLabel = d.documentLabel ?? 'Agreement';
   const footer = () =>
-    page.drawText(latin(`${d.businessName} · Agreement ${d.agreementId} · Verification`), {
+    page.drawText(latin(`${d.businessName} · ${docLabel} ${d.agreementId} · Verification`), {
       x: MARGIN.x,
       y: 30,
       size: 7.5,
@@ -116,10 +121,13 @@ async function addVerificationPages(
   };
 
   para('Electronic signature and verification', { f: bold, size: 17, gap: 4 });
-  para(`${d.businessName} · Agreement ${d.agreementId}`, { size: 10, color: GREY, gap: 12 });
+  para(`${d.businessName} · ${docLabel} ${d.agreementId}`, { size: 10, color: GREY, gap: 12 });
   para("Signer's confirmation:", { f: bold, gap: 1 });
   para(`"${d.agreementConsentText}"`, { gap: 10 });
-  para('Client Declaration, each statement ticked by the signer:', { f: bold, gap: 3 });
+  para(
+    d.declarationsHeading ?? 'Client Declaration, each statement ticked by the signer:',
+    { f: bold, gap: 3 },
+  );
   for (const t of d.declarations) para(`[x] ${t}`, { size: 9, indent: 8, gap: 2 });
   y -= 10;
 
@@ -156,9 +164,11 @@ async function addVerificationPages(
   y -= box.h + 14;
 
   const rows: [string, string][] = [
-    ['Agreement ID', d.agreementId],
+    [`${docLabel} ID`, d.agreementId],
     ['Signed by (typed name)', d.typedName],
     ['Customer name on record', d.customerName],
+    ...(d.passportNumber ? ([['Passport / ID Number', d.passportNumber]] as [string, string][]) : []),
+    ...(d.place ? ([['Place', d.place]] as [string, string][]) : []),
     ['Verified with one-time code', `${d.verifiedBy}, at ${formatIst(d.otpVerifiedAt)}`],
     ['Signed at (IST)', formatIst(d.signedAt)],
     ['Signed at (UTC)', formatUtc(d.signedAt)],
@@ -166,7 +176,7 @@ async function addVerificationPages(
     ['Browser', d.userAgent],
     ['Device', d.deviceInfo],
     ['Consent wording version', d.legalTextVersion],
-    ['SHA-256 of unsigned agreement', d.originalPdfSha256],
+    [`SHA-256 of unsigned ${docLabel.toLowerCase()}`, d.originalPdfSha256],
     [
       'Confirmation video',
       `${d.video.durationSec.toFixed(1)} s, ${d.video.mimeType.split(';')[0]}, SHA-256 ${d.video.sha256}`,
@@ -204,7 +214,7 @@ async function addVerificationPages(
   }
   y -= 12;
   para(
-    `This page was added automatically when the agreement was signed. The full audit trail and the ` +
+    `This page was added automatically when the ${docLabel.toLowerCase()} was signed. The full audit trail and the ` +
       `customer's confirmation video are kept by ${d.businessName} as evidence.`,
     { size: 8.5, color: GREY },
   );
@@ -223,7 +233,8 @@ export async function buildSignedPdf(
   const doc = await PDFDocument.load(original, { updateMetadata: false });
   const pageCount = doc.getPageCount();
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const stamp = `Electronically signed ${formatUtc(d.signedAt)} | Agreement ${d.agreementId} | Verification on page ${pageCount + 1}`;
+  const docLabel = d.documentLabel ?? 'Agreement';
+  const stamp = `Electronically signed ${formatUtc(d.signedAt)} | ${docLabel} ${d.agreementId} | Verification on page ${pageCount + 1}`;
   for (const page of doc.getPages()) {
     // Between the body and the page-number footer (frontend/src/lib/agreementPdf.ts sets both).
     page.drawText(stamp, { x: 51, y: 44, size: 7, font, color: BLUE });

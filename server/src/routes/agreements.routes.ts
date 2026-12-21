@@ -2,6 +2,7 @@ import express, { Router } from 'express';
 import {
   cancelSchema,
   createAgreementSchema,
+  createSatisfactionLetterSchema,
   extendExpirySchema,
   listAgreementsQuery,
   pdfUrlQuery,
@@ -14,6 +15,7 @@ import {
   attachOriginalPdf,
   cancelAgreement,
   createAgreement,
+  createSatisfactionLetter,
   extendExpiry,
   getAgreementDetail,
   getAgreementOrThrow,
@@ -38,6 +40,12 @@ agreementsRouter.get('/', async (req, res) => {
 agreementsRouter.post('/', async (req, res) => {
   const input = createAgreementSchema.parse(req.body);
   res.status(201).json(await createAgreement(input, req.user!.sub));
+});
+
+// Step 1 for a post-casework Customer Satisfaction Letter linked to a signed agreement.
+agreementsRouter.post('/:id/satisfaction-letter', async (req, res) => {
+  const input = createSatisfactionLetterSchema.parse(req.body);
+  res.status(201).json(await createSatisfactionLetter(id(req.params), input, req.user!.sub));
 });
 
 // Step 2: the browser uploads that PDF (raw bytes); the server stores it, then emails the link.

@@ -3,9 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { signStaffToken } from '../services/auth.service.js';
 
 const createAgreement = vi.fn(async () => ({ id: 'a1', html: '<p>x</p>', footer: 'f' }));
+const createSatisfactionLetter = vi.fn(async () => ({
+  id: 's1',
+  html: '<p>sat</p>',
+  footer: 'sf',
+}));
 const attachOriginalPdf = vi.fn(async () => ({ id: 'a1', status: 'SENT' }));
 vi.mock('../services/agreement.service.js', () => ({
   createAgreement,
+  createSatisfactionLetter,
   attachOriginalPdf,
   listAgreements: vi.fn(async (q: unknown) => ({ items: [], total: 0, ...(q as object) })),
   listActiveTemplates: vi.fn(async () => []),
@@ -97,6 +103,19 @@ describe('agreements routes', () => {
       .send(Buffer.from('%PDF-1.4 x'))
       .expect(200);
     expect((attachOriginalPdf.mock.calls.at(-1) as unknown[])[4]).toEqual({ kiosk: true });
+  });
+
+  it('creates a satisfaction letter draft linked to a signed agreement', async () => {
+    await request(app)
+      .post('/api/v1/agreements/a1/satisfaction-letter')
+      .set(auth)
+      .send({ customerEmail: 'Asha@Example.com', passportNumber: 'Z1234', place: 'Kochi' })
+      .expect(201);
+    expect(createSatisfactionLetter).toHaveBeenCalledWith(
+      'a1',
+      { customerEmail: 'asha@example.com', passportNumber: 'Z1234', place: 'Kochi' },
+      'u1',
+    );
   });
 
   it('parses list query params', async () => {

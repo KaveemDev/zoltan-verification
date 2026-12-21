@@ -102,6 +102,7 @@ export async function openAgreement(
   });
   const target = codeSummary(a);
   return {
+    documentType: a.documentType ?? 'AGREEMENT',
     businessName: env.BUSINESS_NAME,
     customerName: a.customerName,
     codeChannel: target.channel,
@@ -341,12 +342,15 @@ export async function stepsDone(a: Pick<Agreement, 'id' | 'videoKey'>) {
 
 export async function getDocument(a: Agreement): Promise<SigningDocument> {
   return {
+    documentType: a.documentType ?? 'AGREEMENT',
     pdfUrl: await presignGet(a.originalPdfKey!, 5 * 60, 'application/pdf'),
     packageType: a.packageType,
     customService: a.customService ?? null,
     destination: a.destination,
     price: a.price.toFixed(2),
     currency: a.currency,
+    passportNumber: a.passportNumber ?? null,
+    place: a.place ?? null,
     progress: await stepsDone(a),
   };
 }
@@ -397,6 +401,15 @@ export async function completeSigning(
   ctx: RequestContext,
 ): Promise<CompleteSigningResult> {
   assertLegalVersion(input.legalTextVersion);
+  const isSatisfaction = a.documentType === 'SATISFACTION_LETTER';
+  const expectedDeclarations = isSatisfaction
+    ? LEGAL_TEXT.satisfactionDeclarations
+    : LEGAL_TEXT.declarations;
+  if (input.declarations.length !== expectedDeclarations.length) {
+    throw new HttpError(400, 'Please tick every declaration.', 'VALIDATION', {
+      fields: { declarations: ['Please tick every declaration'] },
+    });
+  }
   await assertReadyToSign(a);
 
   const signaturePng = Buffer.from(input.signaturePng.split(',')[1]!, 'base64');
@@ -431,12 +444,23 @@ export async function completeSigning(
   if (!otpEvent)
     throw signError(400, 'STEP_MISSING', 'Please verify with the one-time code first.');
 
+  const passportNumber = isSatisfaction
+    ? input.passportNumber?.trim() || a.passportNumber || null
+    : null;
+  const place = isSatisfaction ? input.place?.trim() || a.place || null : null;
+
   const signedAt = new Date();
   const signed = await buildSignedPdf(original, signaturePng, {
     agreementId: a.id,
+    documentLabel: isSatisfaction ? 'Satisfaction Letter' : 'Agreement',
+    declarationsHeading: isSatisfaction
+      ? 'Customer Satisfaction & Assistance Acknowledgements, confirmed by the signer:'
+      : 'Client Declaration, each statement ticked by the signer:',
     businessName: env.BUSINESS_NAME,
     customerName: a.customerName,
     typedName: input.typedName,
+    passportNumber,
+    place,
     verifiedBy: describeVerification(otpEvent.metadata, a.customerPhone),
     otpVerifiedAt: otpEvent.createdAt,
     signedAt,
@@ -447,8 +471,10 @@ export async function completeSigning(
     video: { sha256: a.videoSha256!, durationSec: a.videoDurationSec!, mimeType: a.videoMimeType! },
     auditChainHead: lastEvent!.hash,
     legalTextVersion: LEGAL_TEXT_VERSION,
-    agreementConsentText: LEGAL_TEXT.agreementConsent,
-    declarations: [...LEGAL_TEXT.declarations],
+    agreementConsentText: isSatisfaction
+      ? LEGAL_TEXT.satisfactionConsent
+      : LEGAL_TEXT.agreementConsent,
+    declarations: [...expectedDeclarations],
   });
   const signedPdfSha256 = sha256Hex(signed);
   const signedPdfKey = keys.signedPdf(a.id, randomUUID());
@@ -464,6 +490,7 @@ export async function completeSigning(
         signedPdfKey,
         signedPdfSha256,
         signedCopyTokenHash: copyTokenHash,
+        ...(isSatisfaction && { passportNumber, place }),
       },
     });
     if (!count) throw signError(409, 'ALREADY_SIGNED', 'This agreement has already been signed.');
@@ -472,14 +499,16 @@ export async function completeSigning(
       'SIGNED',
       ctx,
       {
+        documentType: a.documentType ?? 'AGREEMENT',
         typedName: input.typedName,
+        ...(isSatisfaction && { passportNumber, place }),
         signatureSha256: sha256Hex(signaturePng),
         signedPdfSha256,
         originalPdfSha256: a.originalPdfSha256,
         videoSha256: a.videoSha256,
         legalTextVersion: LEGAL_TEXT_VERSION,
-        // The exact statements the customer ticked (the schema requires every one).
-        declarations: LEGAL_TEXT.declarations,
+        // The exact statements the customer confirmed.
+        declarations: expectedDeclarations,
       },
       tx,
     );
@@ -508,11 +537,13 @@ export async function openSignedCopy(token: string, ctx: RequestContext): Promis
     });
     await appendAuditEvent(a.id, 'SIGNED_COPY_OPENED', ctx, {}, tx);
   });
+  const filePrefix = a.documentType === 'SATISFACTION_LETTER' ? 'satisfaction-letter' : 'agreement';
   const [pdfUrl, downloadUrl] = await Promise.all([
     presignGet(a.signedPdfKey, 5 * 60, 'application/pdf'),
-    presignGet(a.signedPdfKey, 5 * 60, 'application/pdf', `agreement-${a.id}-signed.pdf`),
+    presignGet(a.signedPdfKey, 5 * 60, 'application/pdf', `${filePrefix}-${a.id}-signed.pdf`),
   ]);
   return {
+    documentType: a.documentType ?? 'AGREEMENT',
     businessName: env.BUSINESS_NAME,
     customerName: a.customerName,
     agreementId: a.id,

@@ -29,6 +29,11 @@ enum PackageType {
   OTHER
 }
 
+enum DocumentType {
+  AGREEMENT
+  SATISFACTION_LETTER
+}
+
 model User {
   id           String   @id @default(cuid())
   name         String
@@ -44,12 +49,13 @@ model User {
 }
 
 model AgreementTemplate {
-  id        String   @id @default(cuid())
-  name      String
-  bodyHtml  String   @db.MediumText // templates can be up to 200 KB
-  version   Int
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
+  id           String       @id @default(cuid())
+  name         String
+  documentType DocumentType @default(AGREEMENT)
+  bodyHtml     String       @db.MediumText // templates can be up to 200 KB
+  version      Int
+  active       Boolean      @default(true)
+  createdAt    DateTime     @default(now())
 
   agreements Agreement[]
 
@@ -57,49 +63,57 @@ model AgreementTemplate {
 }
 
 model Agreement {
-  id                 String          @id @default(cuid())
-  customerName       String
-  customerPhone      String
-  customerEmail      String?
-  packageType        PackageType
-  customService      String?         @db.VarChar(120)
-  destination        String
-  price              Decimal         @db.Decimal(12, 2)
-  currency           String          @db.Char(3)
-  notes              String?         @db.Text
-  templateId         String
-  templateVersion    Int
-  consentTextVersion String?
-  status             AgreementStatus @default(DRAFT)
-  signingTokenHash   String?         @unique
-  tokenExpiresAt     DateTime?
-  originalPdfKey     String?
-  originalPdfSha256  String?
-  signedPdfKey       String?
-  signedPdfSha256    String?
-  videoKey           String?
-  videoSha256        String?
-  videoMimeType      String?
-  videoDurationSec   Float?
-  createdById        String
-  createdAt          DateTime        @default(now())
-  signedAt           DateTime?
-  signedCopyTokenHash String?        @unique
-  signedCopySentAt   DateTime?
-  signedCopyOpenedAt DateTime?
+  id                  String          @id @default(cuid())
+  documentType        DocumentType    @default(AGREEMENT)
+  parentAgreementId   String?
+  customerName        String
+  customerPhone       String
+  customerEmail       String?
+  passportNumber      String?         @db.VarChar(80)
+  place               String?         @db.VarChar(120)
+  packageType         PackageType
+  customService       String?         @db.VarChar(120)
+  destination         String
+  price               Decimal         @db.Decimal(12, 2)
+  currency            String          @db.Char(3)
+  notes               String?         @db.Text
+  templateId          String
+  templateVersion     Int
+  consentTextVersion  String?
+  status              AgreementStatus @default(DRAFT)
+  signingTokenHash    String?         @unique
+  tokenExpiresAt      DateTime?
+  originalPdfKey      String?
+  originalPdfSha256   String?
+  signedPdfKey        String?
+  signedPdfSha256     String?
+  videoKey            String?
+  videoSha256         String?
+  videoMimeType       String?
+  videoDurationSec    Float?
+  createdById         String
+  createdAt           DateTime        @default(now())
+  signedAt            DateTime?
+  signedCopyTokenHash String?         @unique
+  signedCopySentAt    DateTime?
+  signedCopyOpenedAt  DateTime?
   /// Set by the daily retention job once the retention period has passed.
-  retentionDueAt     DateTime?
+  retentionDueAt      DateTime?
   /// Personal data and files erased by an admin; the row stays as a tombstone.
-  purgedAt           DateTime?
-  purgedById         String?
+  purgedAt            DateTime?
+  purgedById          String?
 
-  template      AgreementTemplate @relation(fields: [templateId], references: [id])
-  createdBy     User              @relation(fields: [createdById], references: [id])
-  otpChallenges OtpChallenge[]
-  auditEvents   AuditEvent[]
-  accessLogs    AccessLog[]
+  parentAgreement Agreement?        @relation("FollowUpLetters", fields: [parentAgreementId], references: [id])
+  followUpLetters Agreement[]       @relation("FollowUpLetters")
+  template        AgreementTemplate @relation(fields: [templateId], references: [id])
+  createdBy       User              @relation(fields: [createdById], references: [id])
+  otpChallenges   OtpChallenge[]
+  auditEvents     AuditEvent[]
+  accessLogs      AccessLog[]
 
   @@index([status, createdAt])
+  @@index([documentType, createdAt])
+  @@index([parentAgreementId])
   @@index([customerPhone])
   @@index([retentionDueAt])
 }

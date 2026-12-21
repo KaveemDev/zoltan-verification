@@ -5,13 +5,27 @@ import { copy } from '../copy';
 import { Card, Checkbox, ErrorText, PrimaryButton } from '../ui';
 
 export function SignatureStep({
+  isSatisfaction = false,
+  initialPassportNumber,
+  initialPlace,
   onSubmit,
 }: {
-  onSubmit: (v: { typedName: string; signaturePng: string; declarations: true[] }) => Promise<void>;
+  isSatisfaction?: boolean;
+  initialPassportNumber?: string | null;
+  initialPlace?: string | null;
+  onSubmit: (v: {
+    typedName: string;
+    signaturePng: string;
+    declarations: true[];
+    passportNumber?: string;
+    place?: string;
+  }) => Promise<void>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const padRef = useRef<SignaturePad | null>(null);
   const [typedName, setTypedName] = useState('');
+  const [passportNumber, setPassportNumber] = useState(initialPassportNumber ?? '');
+  const [place, setPlace] = useState(initialPlace ?? '');
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -43,14 +57,22 @@ export function SignatureStep({
     const pad = padRef.current!;
     if (typedName.trim().length < 2) return setError(copy.sign.needName);
     if (pad.isEmpty()) return setError(copy.sign.needSignature);
-    if (!agreed) return setError(copy.sign.needDeclarations);
+    if (!agreed)
+      return setError(
+        isSatisfaction ? copy.sign.needSatisfactionDeclarations : copy.sign.needDeclarations,
+      );
     setBusy(true);
     setError('');
     try {
+      const decls = isSatisfaction ? LEGAL_TEXT.satisfactionDeclarations : LEGAL_TEXT.declarations;
       await onSubmit({
         typedName: typedName.trim(),
         signaturePng: pad.toDataURL('image/png'),
-        declarations: LEGAL_TEXT.declarations.map(() => true as const),
+        declarations: decls.map(() => true as const),
+        ...(isSatisfaction && {
+          passportNumber: passportNumber.trim() || undefined,
+          place: place.trim() || undefined,
+        }),
       });
     } catch (err) {
       setError((err as Error).message || copy.common.genericError);
@@ -61,11 +83,15 @@ export function SignatureStep({
   return (
     <Card>
       <form onSubmit={submit} className="space-y-4" noValidate>
-        <h1 className="text-2xl font-semibold">{copy.sign.title}</h1>
+        <h1 className="text-2xl font-semibold">
+          {isSatisfaction ? copy.sign.satisfactionTitle : copy.sign.title}
+        </h1>
         <Checkbox id="agree-sign" checked={agreed} onChange={setAgreed}>
-          {copy.sign.agree}
+          {isSatisfaction ? copy.sign.satisfactionAgree : copy.sign.agree}
         </Checkbox>
-        <p className="text-slate-700">{LEGAL_TEXT.signatureNotice}</p>
+        <p className="text-slate-700">
+          {isSatisfaction ? LEGAL_TEXT.satisfactionSignatureNotice : LEGAL_TEXT.signatureNotice}
+        </p>
         <div>
           <label htmlFor="typedName" className="block font-medium">
             {copy.sign.nameLabel}
@@ -78,6 +104,32 @@ export function SignatureStep({
             className="mt-1 w-full rounded-xl border border-slate-300 px-4 py-3 text-lg"
           />
         </div>
+        {isSatisfaction && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="passportNumber" className="block font-medium">
+                {copy.sign.passportLabel}
+              </label>
+              <input
+                id="passportNumber"
+                value={passportNumber}
+                onChange={(e) => setPassportNumber(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 px-4 py-3 text-base"
+              />
+            </div>
+            <div>
+              <label htmlFor="place" className="block font-medium">
+                {copy.sign.placeLabel}
+              </label>
+              <input
+                id="place"
+                value={place}
+                onChange={(e) => setPlace(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 px-4 py-3 text-base"
+              />
+            </div>
+          </div>
+        )}
         <div>
           <div className="flex items-end justify-between">
             <span id="pad-label" className="font-medium">
@@ -100,7 +152,11 @@ export function SignatureStep({
         </div>
         <ErrorText>{error}</ErrorText>
         <PrimaryButton type="submit" disabled={busy}>
-          {busy ? copy.sign.submitting : copy.sign.submit}
+          {busy
+            ? copy.sign.submitting
+            : isSatisfaction
+              ? copy.sign.satisfactionSubmit
+              : copy.sign.submit}
         </PrimaryButton>
       </form>
     </Card>

@@ -71,13 +71,18 @@ export function SignedCopyPage() {
         ) : (
           <div className="space-y-4">
             <Card>
-              <h1 className="text-2xl font-semibold">Your signed agreement</h1>
+              <h1 className="text-2xl font-semibold">
+                {data.documentType === 'SATISFACTION_LETTER'
+                  ? 'Your signed satisfaction letter'
+                  : 'Your signed agreement'}
+              </h1>
               <p className="text-slate-700">
                 {data.customerName} · {formatPackageLabel(data.packageType, data.customService)} ·{' '}
                 {data.destination}
               </p>
               <p className="text-sm text-slate-500">
-                Signed on {fmtDate(data.signedAt)} · Agreement ID:{' '}
+                Signed on {fmtDate(data.signedAt)} ·{' '}
+                {data.documentType === 'SATISFACTION_LETTER' ? 'Reference ID' : 'Agreement ID'}:{' '}
                 <span className="font-mono">{data.agreementId}</span>
               </p>
               <div className="flex flex-wrap gap-2.5 pt-2">

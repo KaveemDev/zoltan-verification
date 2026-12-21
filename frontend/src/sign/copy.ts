@@ -19,6 +19,11 @@ export const copy = {
     start: 'Get started',
     expires: 'This link is valid until {date}.',
   },
+  satisfactionLanding: {
+    title: 'Hi {name}',
+    body: '{business} has sent you a Customer Satisfaction & Assistance Confirmation Letter for your {package} application for {destination}.',
+    how: 'It takes about 3 minutes: confirm it’s you with a one-time code, read the letter, record a short confirmation video and sign.',
+  },
   otp: {
     title: 'Confirm it’s you',
     body: {
@@ -54,9 +59,20 @@ export const copy = {
     pagesSeen: 'Read {seen} of {total} pages',
     loadFailed: "We couldn't load the agreement.",
   },
+  satisfactionRead: {
+    title: 'Read your satisfaction letter',
+    summary: [
+      'You are confirming that you reviewed your {package} application and supporting documents for {destination} and received guidance from {business}.',
+      'The final decision rests solely with the Embassy, Consulate, or relevant authority, with no guarantee of approval.',
+    ],
+    scrollHint: 'Scroll to the end of the letter to continue.',
+    loadFailed: "We couldn't load the satisfaction letter.",
+  },
   consent: {
     title: 'Video confirmation',
     ask: 'Please record a short video to confirm your agreement.',
+    satisfactionAsk:
+      'Please record a short video to confirm your Customer Satisfaction & Assistance Confirmation Letter.',
   },
   video: {
     title: 'Quick confirmation video',
@@ -64,6 +80,8 @@ export const copy = {
       'Hold your phone at eye level in a well-lit place. When you tap Start, read the sentence on screen out loud.',
     say: 'Please say:',
     script: 'I, {name}, agree to proceed with my {package} application with {business}.',
+    satisfactionScript:
+      'I, {name}, confirm that I have reviewed my {package} application with {business}, received the necessary assistance, and understand the final decision rests solely with the authority.',
     enableCamera: 'Turn on camera',
     starting: 'Starting camera…',
     start: 'Start recording',
@@ -95,22 +113,33 @@ export const copy = {
   },
   sign: {
     title: 'Sign the agreement',
+    satisfactionTitle: 'Sign the satisfaction letter',
     nameLabel: 'Type your full name',
+    passportLabel: 'Passport / ID Number (optional)',
+    placeLabel: 'Place (optional)',
     padLabel: 'Draw your signature',
     padHint: 'Use your finger or mouse in the box below.',
     clear: 'Clear',
     submit: 'Sign agreement',
+    satisfactionSubmit: 'Sign satisfaction letter',
     submitting: 'Signing…',
     needSignature: 'Please draw your signature.',
     needName: 'Please type your full name.',
     needDeclarations: 'Please tick the box to agree to the agreement.',
+    needSatisfactionDeclarations: 'Please tick the box to confirm the satisfaction letter.',
     agree: 'I agree to the agreement and the Client Declaration.',
+    satisfactionAgree:
+      'I confirm the Customer Satisfaction & Assistance Confirmation Letter and all 9 acknowledgements.',
   },
   done: {
     title: 'All done, thank you!',
     body: 'You signed your agreement with {business} on {date}.',
+    satisfactionBody: 'You signed your Customer Satisfaction Letter with {business} on {date}.',
     id: 'Agreement ID',
+    satisfactionId: 'Reference ID',
     next: 'We have emailed a link to your signed agreement. You can close this page.',
+    satisfactionNext:
+      'We have emailed a link to your signed satisfaction letter. You can close this page.',
   },
   errors: {
     LINK_INVALID: {

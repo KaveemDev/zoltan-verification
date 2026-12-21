@@ -18,7 +18,21 @@ export function signingLinkEmail(p: {
   link: string;
   expiresAt: string;
   support: string;
+  isSatisfactionLetter?: boolean;
 }) {
+  if (p.isSatisfactionLetter) {
+    const subject = `Please review and sign your Customer Satisfaction Letter with ${p.business}`;
+    const html = layout(
+      p.business,
+      `<p>Hi ${escapeHtml(p.name)},</p>
+<p>Thank you for choosing ${escapeHtml(p.business)}. Please review and sign your Customer Satisfaction &amp; Assistance Confirmation Letter. It takes about 3 minutes: confirm it's you with a one-time code, read the letter, record a short confirmation video and sign.</p>
+<p style="text-align:center;padding:12px 0"><a href="${escapeHtml(p.link)}" style="display:inline-block;background:${BRAND};color:#fff;text-decoration:none;font-weight:600;padding:14px 28px;border-radius:10px">Review and sign</a></p>
+<p style="font-size:14px;color:#6e6e73">This link is personal to you and works until ${escapeHtml(p.expiresAt)}. Please don't forward it.</p>`,
+      `Questions? Reply to this email or write to ${escapeHtml(p.support)}.`,
+    );
+    const text = `Hi ${p.name},\n\nPlease review and sign your Customer Satisfaction & Assistance Confirmation Letter with ${p.business}:\n${p.link}\n\nThis link is personal to you and works until ${p.expiresAt}.\n\nQuestions? Write to ${p.support}.`;
+    return { subject, html, text };
+  }
   const subject = `Please review and sign your agreement with ${p.business}`;
   const html = layout(
     p.business,
@@ -52,7 +66,22 @@ export function signedAgreementEmail(p: {
   signedAt: string;
   agreementId: string;
   support: string;
+  isSatisfactionLetter?: boolean;
 }) {
+  if (p.isSatisfactionLetter) {
+    const subject = `Your signed Customer Satisfaction Letter with ${p.business}`;
+    const html = layout(
+      p.business,
+      `<p>Hi ${escapeHtml(p.name)},</p>
+<p>Thank you for signing your Customer Satisfaction &amp; Assistance Confirmation Letter with ${escapeHtml(p.business)} on ${escapeHtml(p.signedAt)}.</p>
+<p>You can view and download your signed letter PDF anytime using the button below:</p>
+<p style="text-align:center;padding:12px 0"><a href="${escapeHtml(p.link)}" style="display:inline-block;background:${BRAND};color:#fff;text-decoration:none;font-weight:600;padding:14px 28px;border-radius:10px">View &amp; download signed letter</a></p>
+<p style="font-size:13px;color:#6e6e73">Reference ID: ${escapeHtml(p.agreementId)}</p>`,
+      `Questions? Reply to this email or write to ${escapeHtml(p.support)}.`,
+    );
+    const text = `Hi ${p.name},\n\nThank you for signing your Customer Satisfaction & Assistance Confirmation Letter with ${p.business} on ${p.signedAt}.\n\nView and download your signed PDF here:\n${p.link}\n\nReference ID: ${p.agreementId}\n\nQuestions? Write to ${p.support}.`;
+    return { subject, html, text };
+  }
   const subject = `Your signed agreement with ${p.business}`;
   const html = layout(
     p.business,

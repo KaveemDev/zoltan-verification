@@ -100,6 +100,7 @@ export function SignPage() {
 
   const a = info.data;
   const business = a.businessName;
+  const isSatisfaction = a.documentType === 'SATISFACTION_LETTER';
 
   return (
     <Shell business={business}>
@@ -108,16 +109,20 @@ export function SignPage() {
       {step === 'landing' && (
         <Card>
           <h1 className="text-2xl font-semibold">
-            {fill(copy.landing.title, { name: a.customerName })}
+            {fill(isSatisfaction ? copy.satisfactionLanding.title : copy.landing.title, {
+              name: a.customerName,
+            })}
           </h1>
           <p className="text-lg">
-            {fill(copy.landing.body, {
+            {fill(isSatisfaction ? copy.satisfactionLanding.body : copy.landing.body, {
               business,
               package: formatPackageLabel(a.packageType, a.customService, 'sentence'),
               destination: a.destination,
             })}
           </p>
-          <p className="text-lg">{copy.landing.how}</p>
+          <p className="text-lg">
+            {isSatisfaction ? copy.satisfactionLanding.how : copy.landing.how}
+          </p>
           <PrimaryButton onClick={start}>{copy.landing.start}</PrimaryButton>
           <p className="text-sm text-slate-600">
             {fill(copy.landing.expires, { date: fmtDate(a.expiresAt) })}
@@ -158,6 +163,7 @@ export function SignPage() {
 
       {step === 'consent' && (
         <ConsentStep
+          isSatisfaction={isSatisfaction}
           onDone={async () => {
             await authed(() =>
               signApi(token, '/events', {
@@ -174,7 +180,7 @@ export function SignPage() {
       {step === 'video' && (
         <VideoStep
           business={business}
-          script={fill(copy.video.script, {
+          script={fill(isSatisfaction ? copy.video.satisfactionScript : copy.video.script, {
             name: a.customerName,
             package: formatPackageLabel(a.packageType, a.customService, 'sentence'),
             business,
@@ -203,6 +209,9 @@ export function SignPage() {
 
       {step === 'sign' && (
         <SignatureStep
+          isSatisfaction={isSatisfaction}
+          initialPassportNumber={doc?.passportNumber}
+          initialPlace={doc?.place}
           onSubmit={async (v) => {
             const r = await authed(() =>
               signApi<CompleteSigningResult>(token, '/complete', {
@@ -228,12 +237,18 @@ export function SignPage() {
           </div>
           <h1 className="text-center text-2xl font-semibold">{copy.done.title}</h1>
           <p className="text-lg">
-            {fill(copy.done.body, { business, date: fmtDate(result.signedAt) })}
+            {fill(isSatisfaction ? copy.done.satisfactionBody : copy.done.body, {
+              business,
+              date: fmtDate(result.signedAt),
+            })}
           </p>
           <p className="text-sm text-slate-600">
-            {copy.done.id}: <span className="font-mono break-all">{result.agreementId}</span>
+            {isSatisfaction ? copy.done.satisfactionId : copy.done.id}:{' '}
+            <span className="font-mono break-all">{result.agreementId}</span>
           </p>
-          <p className="text-lg">{fill(copy.done.next, { business })}</p>
+          <p className="text-lg">
+            {fill(isSatisfaction ? copy.done.satisfactionNext : copy.done.next, { business })}
+          </p>
         </Card>
       )}
     </Shell>

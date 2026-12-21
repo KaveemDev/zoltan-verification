@@ -93,12 +93,22 @@ function handle(method: string, path: string, query: URLSearchParams, body: any)
   if (path === '/auth/me' || path === '/auth/login') return json(200, ME);
   if (path === '/auth/logout') return json(204);
   if (path === '/templates')
-    return json(200, [{ id: 'demo', name: 'Visa Assistance Agreement', version: 1 }]);
+    return json(200, [
+      { id: 'demo', name: 'Visa Assistance Agreement', documentType: 'AGREEMENT', version: 1 },
+      {
+        id: 'demo-sat',
+        name: 'Customer Satisfaction Letter',
+        documentType: 'SATISFACTION_LETTER',
+        version: 1,
+      },
+    ]);
 
   if (path === '/agreements' && method === 'POST') {
     const now = new Date().toISOString();
     const a: Stored = {
       ...body,
+      documentType: 'AGREEMENT',
+      parentAgreementId: null,
       customService: body.customService ?? null,
       id: crypto.randomUUID(),
       status: 'SENT',
@@ -139,7 +149,11 @@ function handle(method: string, path: string, query: URLSearchParams, body: any)
     if (detail[2]) return fail(501, 'DEMO', 'Not available in the demo');
     const d: AgreementDetail = {
       ...a,
+      documentType: a.documentType ?? 'AGREEMENT',
+      parentAgreementId: a.parentAgreementId ?? null,
       customService: a.customService ?? null,
+      passportNumber: null,
+      place: null,
       price: String(a.price),
       customerEmail: a.customerEmail,
       notes: a.notes ?? null,
@@ -155,6 +169,7 @@ function handle(method: string, path: string, query: URLSearchParams, body: any)
       videoSha256: null,
       videoMimeType: null,
       videoDurationSec: null,
+      followUpLetters: [],
       events: [],
     };
     return json(200, d);
@@ -175,6 +190,7 @@ function handle(method: string, path: string, query: URLSearchParams, body: any)
     switch (sign[2] ?? '') {
       case '':
         return json(200, {
+          documentType: 'AGREEMENT',
           businessName: 'Zoltan Visa',
           customerName: t.n,
           codeChannel: 'both',
@@ -190,12 +206,15 @@ function handle(method: string, path: string, query: URLSearchParams, body: any)
         return json(200, { sessionToken: 'demo', expiresAt: later(3600_000) });
       case '/document':
         return json(200, {
+          documentType: 'AGREEMENT',
           pdfUrl: '/demo-agreement.pdf',
           packageType: t.t,
           customService: null,
           destination: t.d,
           price: String(t.pr ?? 0),
           currency: t.c ?? 'INR',
+          passportNumber: null,
+          place: null,
           progress: p,
         } satisfies SigningDocument);
       case '/events':

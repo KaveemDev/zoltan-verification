@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createTemplateSchema, updateTemplateSchema } from '../shared/index.js';
+import { createTemplateSchema, DocumentType, updateTemplateSchema } from '../shared/index.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { requireCsrf } from '../middleware/csrf.js';
 import {
@@ -14,13 +14,16 @@ export const templatesRouter = Router();
 templatesRouter.use(requireAuth, requireCsrf);
 const admin = requireRole('ADMIN');
 
-// Staff: active templates for the "New agreement" dropdown. Admin with ?all=1: every version.
+// Staff: active templates for dropdowns (optionally filtered by ?documentType=...). Admin with ?all=1: every version.
 templatesRouter.get('/', async (req, res) => {
-  res.json(
-    req.query.all === '1' && req.user!.role === 'ADMIN'
-      ? await listAllTemplates()
-      : await listActiveTemplates(),
-  );
+  if (req.query.all === '1' && req.user!.role === 'ADMIN') {
+    res.json(await listAllTemplates());
+    return;
+  }
+  const documentType = req.query.documentType
+    ? DocumentType.parse(req.query.documentType)
+    : undefined;
+  res.json(await listActiveTemplates(documentType));
 });
 
 templatesRouter.get('/:id', admin, async (req, res) => {

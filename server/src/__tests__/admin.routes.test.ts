@@ -151,7 +151,9 @@ describe('templates', () => {
       [1, false],
     ]);
     const forStaff = await request(app).get('/api/v1/templates?all=1').set(staff).expect(200);
-    expect(forStaff.body).toEqual([{ id: v2.body.template.id, name: 'Visa', version: 2 }]);
+    expect(forStaff.body).toEqual([
+      { id: v2.body.template.id, name: 'Visa', documentType: 'AGREEMENT', version: 2 },
+    ]);
 
     const full = await request(app)
       .get(`/api/v1/templates/${v1.body.template.id}`)

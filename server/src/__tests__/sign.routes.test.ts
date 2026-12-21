@@ -615,3 +615,68 @@ describe('selfie video', () => {
     expect(events()).toHaveLength(before);
   });
 });
+
+describe('customer satisfaction letter signing flow', () => {
+  it('completes OTP, read, video and signing with 9 acknowledgements plus passport/place', async () => {
+    row().documentType = 'SATISFACTION_LETTER';
+    row().parentAgreementId = 'parent-agr-1';
+    row().passportNumber = 'P9876543';
+    row().place = 'Mumbai';
+
+    const info = await request(app).get(base()).expect(200);
+    expect(info.body.documentType).toBe('SATISFACTION_LETTER');
+
+    const auth = await verifyPhone();
+    const doc = await request(app).get(`${base()}/document`).set(auth).expect(200);
+    expect(doc.body).toMatchObject({
+      documentType: 'SATISFACTION_LETTER',
+      passportNumber: 'P9876543',
+      place: 'Mumbai',
+    });
+
+    await readAndConsent(auth);
+    expect((await recordVideo(auth)).res.status).toBe(204);
+
+    // Wrong declaration count (10 instead of 9) is rejected for a satisfaction letter.
+    await request(app)
+      .post(`${base()}/complete`)
+      .set(auth)
+      .send({
+        typedName: 'Asha Rao',
+        signaturePng: PNG,
+        agreed: true,
+        declarations: Array(10).fill(true),
+        legalTextVersion: LEGAL_TEXT_VERSION,
+      })
+      .expect(400);
+
+    await request(app)
+      .post(`${base()}/complete`)
+      .set(auth)
+      .send({
+        typedName: 'Asha Rao',
+        signaturePng: PNG,
+        agreed: true,
+        passportNumber: 'P9876543',
+        place: 'Pune',
+        declarations: Array(9).fill(true),
+        legalTextVersion: LEGAL_TEXT_VERSION,
+      })
+      .expect(200);
+
+    expect(row().status).toBe('SIGNED');
+    expect(row().place).toBe('Pune');
+    const signedEvent = events().find((e) => e.type === 'SIGNED')!;
+    const meta = signedEvent.metadata as {
+      documentType: string;
+      declarations: string[];
+      passportNumber: string;
+      place: string;
+    };
+    expect(meta.documentType).toBe('SATISFACTION_LETTER');
+    expect(meta.declarations).toHaveLength(9);
+    expect(meta.passportNumber).toBe('P9876543');
+    expect(meta.place).toBe('Pune');
+    expect(verifyChain(events() as never)).toEqual({ ok: true });
+  });
+});

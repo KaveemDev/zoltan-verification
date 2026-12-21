@@ -89,6 +89,13 @@ kioskRouter.post('/token', requireAuth, requireCsrf, requireRole('ADMIN'), async
     where: { id: setup.templateId, active: true },
   });
   if (!template) throw new HttpError(400, 'Template not found or inactive', 'TEMPLATE_NOT_FOUND');
+  if (template.documentType === 'SATISFACTION_LETTER') {
+    throw new HttpError(
+      400,
+      'Choose a Visa/Travel Agreement template for device setup.',
+      'TEMPLATE_TYPE_MISMATCH',
+    );
+  }
   const claims: KioskClaims = { typ: 'kiosk', sub: req.user!.sub, ...setup };
   res.json({
     token: jwt.sign(claims, env.JWT_SECRET, { algorithm: 'HS256', expiresIn: KIOSK_TTL_SEC }),

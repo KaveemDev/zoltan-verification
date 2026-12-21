@@ -1,5 +1,10 @@
-import { formatPackageLabel, type AgreementDetail, type AuditEventType, type AuditEventView } from '../shared/index';
-import { useState, type ReactNode } from 'react';
+import {
+  formatPackageLabel,
+  type AgreementDetail,
+  type AuditEventType,
+  type AuditEventView,
+} from '../shared/index';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMe } from '../auth/useAuth';
 import { usePurge } from '../lib/admin';
@@ -11,8 +16,10 @@ import {
   getVideoUrl,
   useAgreement,
   useAgreementActions,
+  useCreateSatisfactionLetter,
+  useTemplates,
 } from '../lib/agreements';
-import { Avatar, btn, btnDanger, btnPrimary, Card, ConfirmDialog, Icon } from './admin/ui';
+import { Avatar, btn, btnDanger, btnPrimary, Card, ConfirmDialog, Icon, input, label } from './admin/ui';
 
 const ist = (iso: string) =>
   new Date(iso).toLocaleString('en-IN', {
@@ -73,6 +80,11 @@ export function AgreementDetailPage() {
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-[26px] font-bold">{a.customerName}</h1>
+              {a.documentType === 'SATISFACTION_LETTER' && (
+                <span className="inline-flex items-center rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-semibold text-purple-800">
+                  Satisfaction letter
+                </span>
+              )}
               <StatusBadge status={a.status} />
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[13px] text-slate-600">
@@ -115,6 +127,7 @@ export function AgreementDetailPage() {
         </div>
         <div className="space-y-5">
           <Actions a={a} />
+          <SatisfactionLetters a={a} />
           {!a.purgedAt && <Evidence a={a} />}
           {a.notes && (
             <Card title="Notes">
@@ -192,14 +205,31 @@ function Progress({ a }: { a: AgreementDetail }) {
 }
 
 function Details({ a }: { a: AgreementDetail }) {
+  const isSatisfaction = a.documentType === 'SATISFACTION_LETTER';
   return (
-    <Card title="Customer and package">
+    <Card title={isSatisfaction ? 'Customer and letter details' : 'Customer and package'}>
       <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-3">
         <Field label="Mobile">{a.customerPhone}</Field>
         <Field label="Email">{a.customerEmail ?? '—'}</Field>
         <Field label="Package">
           {formatPackageLabel(a.packageType, a.customService)} · {a.destination}
         </Field>
+        {isSatisfaction && (
+          <>
+            <Field label="Passport / ID Number">{a.passportNumber ?? '—'}</Field>
+            <Field label="Place">{a.place ?? '—'}</Field>
+            {a.parentAgreementId && (
+              <Field label="Original agreement">
+                <Link
+                  to={`/agreements/${a.parentAgreementId}`}
+                  className="font-mono text-xs text-brand-700 underline"
+                >
+                  {a.parentAgreementId}
+                </Link>
+              </Field>
+            )}
+          </>
+        )}
         <Field label="Price">
           {a.currency} {Number(a.price).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
         </Field>
@@ -276,10 +306,18 @@ function Documents({ a }: { a: AgreementDetail }) {
         {a.signedPdfSha256 &&
           doc(
             'signed',
-            'Signed agreement',
+            a.documentType === 'SATISFACTION_LETTER'
+              ? 'Signed satisfaction letter'
+              : 'Signed agreement',
             `${a.signedAt ? `Signed ${ist(a.signedAt)} · ` : ''}SHA-256 ${a.signedPdfSha256.slice(0, 6)}…${a.signedPdfSha256.slice(-6)}`,
           )}
-        {doc('original', 'Original agreement', `Template v${a.templateVersion}`)}
+        {doc(
+          'original',
+          a.documentType === 'SATISFACTION_LETTER'
+            ? 'Original satisfaction letter'
+            : 'Original agreement',
+          `Template v${a.templateVersion}`,
+        )}
       </div>
       {a.status === 'SIGNED' && a.customerEmail && !a.purgedAt && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -537,6 +575,269 @@ function Actions({ a }: { a: AgreementDetail }) {
         onClose={() => setAsking(null)}
       />
     </Card>
+  );
+}
+
+function SatisfactionLetters({ a }: { a: AgreementDetail }) {
+  const [open, setOpen] = useState(false);
+  const [sentId, setSentId] = useState<string | null>(null);
+  if (a.documentType === 'SATISFACTION_LETTER' || a.status !== 'SIGNED' || a.purgedAt) return null;
+  const letters = a.followUpLetters ?? [];
+
+  return (
+    <Card title="Customer satisfaction letter">
+      <div className="space-y-3">
+        <p className="text-[13px] leading-relaxed text-slate-600">
+          After completing the customer&apos;s casework, send them the Customer Satisfaction &amp;
+          Assistance Confirmation Letter to review, record a confirmation video, and sign.
+        </p>
+
+        {letters.length > 0 && (
+          <ul className="space-y-2">
+            {letters.map((l) => (
+              <li
+                key={l.id}
+                className="flex items-center justify-between gap-2 rounded-[10px] border border-slate-200 p-3 text-sm"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <StatusBadge status={l.status} />
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    {l.signedAt
+                      ? `Signed ${istShort(l.signedAt)}`
+                      : `Sent ${istShort(l.createdAt)}`}
+                  </p>
+                </div>
+                <Link to={`/agreements/${l.id}`} className={`${btn} shrink-0 px-3 py-1.5 text-xs no-underline`}>
+                  View
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {sentId && (
+          <p role="status" className="rounded-[10px] bg-green-50 p-3 text-xs text-green-800">
+            Satisfaction letter created and emailed.{' '}
+            <Link to={`/agreements/${sentId}`} className="font-semibold underline">
+              Open letter
+            </Link>
+          </p>
+        )}
+
+        <button type="button" className={`${btnPrimary} h-10 w-full`} onClick={() => setOpen(true)}>
+          <Icon name="send" size={17} />
+          {letters.length > 0 ? 'Send another satisfaction letter' : 'Send satisfaction letter'}
+        </button>
+      </div>
+
+      <SendSatisfactionLetterDialog
+        agreement={a}
+        open={open}
+        onClose={() => setOpen(false)}
+        onSent={(id) => {
+          setSentId(id);
+          setOpen(false);
+        }}
+      />
+    </Card>
+  );
+}
+
+function SendSatisfactionLetterDialog({
+  agreement,
+  open,
+  onClose,
+  onSent,
+}: {
+  agreement: AgreementDetail;
+  open: boolean;
+  onClose: () => void;
+  onSent: (id: string) => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const templates = useTemplates('SATISFACTION_LETTER');
+  const send = useCreateSatisfactionLetter(agreement.id);
+  const [email, setEmail] = useState(agreement.customerEmail ?? '');
+  const [passportNumber, setPassportNumber] = useState('');
+  const [place, setPlace] = useState('');
+  const [templateId, setTemplateId] = useState('');
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) {
+      setEmail(agreement.customerEmail ?? '');
+      setPassportNumber('');
+      setPlace('');
+      setNotes('');
+      setError('');
+      setTemplateId('');
+      d.showModal();
+    } else if (!open && d.open) {
+      d.close();
+    }
+  }, [open, agreement.customerEmail]);
+
+  const activeTemplateId = templateId || templates.data?.[0]?.id || '';
+
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      aria-labelledby="sat-dialog-title"
+      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl p-0 shadow-2xl backdrop:bg-slate-900/45"
+    >
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          const trimmedEmail = email.trim();
+          if (!trimmedEmail || !trimmedEmail.includes('@')) {
+            setError('Enter a valid email address.');
+            return;
+          }
+          setError('');
+          send.mutate(
+            {
+              customerEmail: trimmedEmail,
+              passportNumber: passportNumber.trim() || undefined,
+              place: place.trim() || undefined,
+              templateId: activeTemplateId || undefined,
+              notes: notes.trim() || undefined,
+            },
+            {
+              onSuccess: (created) => onSent(created.id),
+              onError: (err) => setError((err as Error).message),
+            },
+          );
+        }}
+      >
+        <div className="space-y-4 px-6 pt-6">
+          <div className="space-y-1">
+            <h2 id="sat-dialog-title" className="text-lg font-bold">
+              Send Customer Satisfaction Letter
+            </h2>
+            <p className="text-sm text-slate-600">
+              For <strong>{agreement.customerName}</strong> ({agreement.customerPhone}) ·{' '}
+              {formatPackageLabel(agreement.packageType, agreement.customService)} ·{' '}
+              {agreement.destination}
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="sat-email" className={label}>
+              Customer email
+            </label>
+            <input
+              id="sat-email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className={input}
+            />
+            <p className="text-xs text-slate-500">The signing link is sent to this address.</p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label htmlFor="sat-passport" className={label}>
+                Passport / ID Number{' '}
+                <span className="font-normal text-slate-500">(optional)</span>
+              </label>
+              <input
+                id="sat-passport"
+                value={passportNumber}
+                onChange={(e) => setPassportNumber(e.target.value)}
+                placeholder="e.g. Z1234567"
+                className={input}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="sat-place" className={label}>
+                Place <span className="font-normal text-slate-500">(optional)</span>
+              </label>
+              <input
+                id="sat-place"
+                value={place}
+                onChange={(e) => setPlace(e.target.value)}
+                placeholder="e.g. Mumbai"
+                className={input}
+              />
+            </div>
+          </div>
+
+          {templates.data && templates.data.length > 0 && (
+            <div className="space-y-1.5">
+              <label htmlFor="sat-template" className={label}>
+                Letter template
+              </label>
+              <select
+                id="sat-template"
+                value={activeTemplateId}
+                onChange={(e) => setTemplateId(e.target.value)}
+                className={input}
+              >
+                {templates.data.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} (v{t.version})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {templates.data && templates.data.length === 0 && (
+            <p role="alert" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
+              No active Customer Satisfaction Letter template found. Ask an admin to run the seed
+              or add one under Templates.
+            </p>
+          )}
+
+          <div className="space-y-1.5">
+            <label htmlFor="sat-notes" className={label}>
+              Notes <span className="font-normal text-slate-500">(optional)</span>
+            </label>
+            <textarea
+              id="sat-notes"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className={input}
+            />
+          </div>
+
+          {error && (
+            <p role="alert" className="text-sm text-red-700">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 px-6 py-4">
+          <button
+            type="button"
+            className={btn}
+            disabled={send.isPending}
+            onClick={() => ref.current?.close()}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className={btnPrimary}
+            disabled={send.isPending || templates.isLoading || templates.data?.length === 0}
+          >
+            <Icon name="send" size={16} />
+            {send.isPending ? 'Creating and sending…' : 'Send letter link'}
+          </button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 

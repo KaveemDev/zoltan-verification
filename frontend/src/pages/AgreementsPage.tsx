@@ -1,4 +1,10 @@
-import { AgreementStatus, formatPackageLabel, PackageType, type ListAgreementsQuery } from '../shared/index';
+import {
+  AgreementStatus,
+  DocumentType,
+  formatPackageLabel,
+  PackageType,
+  type ListAgreementsQuery,
+} from '../shared/index';
 import { Link, useSearchParams } from 'react-router';
 import { SigningProgress, StatusBadge } from '../components/StatusBadge';
 import { useAgreements } from '../lib/agreements';
@@ -6,6 +12,10 @@ import { Avatar, btn, btnPrimary, Icon, Page, th, td } from './admin/ui';
 
 const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { dateStyle: 'medium' });
 
+const DOC_TYPE_LABEL: Record<DocumentType, string> = {
+  AGREEMENT: 'Agreement',
+  SATISFACTION_LETTER: 'Satisfaction letter',
+};
 const PACKAGE_LABEL: Record<PackageType, string> = {
   VISA: 'Visa',
   TRAVEL: 'Travel',
@@ -38,6 +48,7 @@ export function AgreementsPage() {
   const query: ListAgreementsQuery = {
     q: params.get('q') ?? undefined,
     status: (params.get('status') as AgreementStatus | null) ?? undefined,
+    documentType: (params.get('documentType') as DocumentType | null) ?? undefined,
     packageType: (params.get('packageType') as PackageType | null) ?? undefined,
     from: params.get('from') ?? undefined,
     to: params.get('to') ?? undefined,
@@ -45,7 +56,7 @@ export function AgreementsPage() {
   };
   const { data, isLoading, isError, isFetching } = useAgreements(query);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
-  const filtered = !!(query.q || query.packageType || query.from || query.to);
+  const filtered = !!(query.q || query.documentType || query.packageType || query.from || query.to);
 
   const update = (next: Record<string, string | undefined>) => {
     const p = new URLSearchParams(params);
@@ -119,6 +130,21 @@ export function AgreementsPage() {
             />
           </label>
           <label className={field}>
+            Type
+            <select
+              value={query.documentType ?? ''}
+              onChange={(e) => update({ documentType: e.target.value, page: undefined })}
+              className="bg-transparent font-semibold text-slate-900"
+            >
+              <option value="">All types</option>
+              {DocumentType.options.map((d) => (
+                <option key={d} value={d}>
+                  {DOC_TYPE_LABEL[d]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={field}>
             Package
             <select
               value={query.packageType ?? ''}
@@ -157,6 +183,7 @@ export function AgreementsPage() {
               onClick={() =>
                 update({
                   q: undefined,
+                  documentType: undefined,
                   packageType: undefined,
                   from: undefined,
                   to: undefined,
@@ -217,8 +244,13 @@ export function AgreementsPage() {
                       >
                         <Avatar name={a.customerName} />
                         <span className="flex min-w-0 flex-col">
-                          <span className="font-semibold hover:text-brand-700">
+                          <span className="flex flex-wrap items-center gap-1.5 font-semibold hover:text-brand-700">
                             {a.customerName}
+                            {a.documentType === 'SATISFACTION_LETTER' && (
+                              <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[11px] font-semibold text-purple-800">
+                                Satisfaction letter
+                              </span>
+                            )}
                           </span>
                           <span className="text-xs text-slate-500">{a.customerPhone}</span>
                         </span>
@@ -244,6 +276,20 @@ export function AgreementsPage() {
                         {a.status === 'SIGNED' && !a.signedCopyOpenedAt && a.signedCopySentAt && (
                           <span className="text-xs text-amber-700">
                             Signed email sent · not opened
+                          </span>
+                        )}
+                        {a.documentType === 'AGREEMENT' && a.latestSatisfactionLetter && (
+                          <span
+                            className={`text-xs font-medium ${
+                              a.latestSatisfactionLetter.status === 'SIGNED'
+                                ? 'text-purple-700'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            Satisfaction letter:{' '}
+                            {a.latestSatisfactionLetter.status === 'SIGNED'
+                              ? 'Signed'
+                              : a.latestSatisfactionLetter.status.toLowerCase()}
                           </span>
                         )}
                       </span>

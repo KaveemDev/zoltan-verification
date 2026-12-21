@@ -3,6 +3,8 @@ import type {
   AgreementDetail,
   AgreementDraft,
   AgreementListItem,
+  CreateSatisfactionLetterInput,
+  DocumentType,
   FileUrl,
   IntegrityResult,
   CreateAgreementInput,
@@ -25,8 +27,12 @@ export function useAgreements(query: ListAgreementsQuery) {
   });
 }
 
-export function useTemplates() {
-  return useQuery({ queryKey: ['templates'], queryFn: () => api<TemplateSummary[]>('/templates') });
+export function useTemplates(documentType?: DocumentType) {
+  const qs = documentType ? `?documentType=${encodeURIComponent(documentType)}` : '';
+  return useQuery({
+    queryKey: ['templates', documentType ?? 'all-active'],
+    queryFn: () => api<TemplateSummary[]>(`/templates${qs}`),
+  });
 }
 
 /**
@@ -54,6 +60,35 @@ export function useCreateAgreement() {
       return created;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['agreements'] }),
+  });
+}
+
+export function useCreateSatisfactionLetter(parentAgreementId: string) {
+  const qc = useQueryClient();
+  const pending = useRef<{ input: string; draft: AgreementDraft; pdf?: Uint8Array } | null>(null);
+  return useMutation({
+    mutationFn: async (input: CreateSatisfactionLetterInput) => {
+      const key = JSON.stringify({ parentAgreementId, input });
+      if (pending.current?.input !== key) {
+        const draft = await api<AgreementDraft>(
+          `/agreements/${parentAgreementId}/satisfaction-letter`,
+          { method: 'POST', body: input },
+        );
+        pending.current = { input: key, draft };
+      }
+      const p = pending.current;
+      p.pdf ??= await buildAgreementPdf(p.draft.html, p.draft.footer);
+      const created = await api<AgreementListItem>(`/agreements/${p.draft.id}/original-pdf`, {
+        method: 'POST',
+        raw: new Blob([p.pdf as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }),
+      });
+      pending.current = null;
+      return created;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['agreement', parentAgreementId] });
+      qc.invalidateQueries({ queryKey: ['agreements'] });
+    },
   });
 }
 

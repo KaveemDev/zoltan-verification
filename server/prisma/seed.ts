@@ -30,10 +30,25 @@ async function main() {
   await prisma.agreementTemplate.upsert({
     where: { name_version: { name: 'Visa Assistance Agreement', version: 1 } },
     update: {},
-    create: { name: 'Visa Assistance Agreement', version: 1, bodyHtml },
+    create: { name: 'Visa Assistance Agreement', version: 1, documentType: 'AGREEMENT', bodyHtml },
   });
 
-  console.log(`Seeded admin ${email} and default template.`);
+  const satisfactionHtml = await readFile(
+    new URL('../templates/default-satisfaction-letter.html', import.meta.url),
+    'utf8',
+  );
+  await prisma.agreementTemplate.upsert({
+    where: { name_version: { name: 'Customer Satisfaction Letter', version: 1 } },
+    update: {},
+    create: {
+      name: 'Customer Satisfaction Letter',
+      version: 1,
+      documentType: 'SATISFACTION_LETTER',
+      bodyHtml: satisfactionHtml,
+    },
+  });
+
+  console.log(`Seeded admin ${email} and default templates.`);
 }
 
 main()

@@ -1,4 +1,9 @@
-import type { CreateTemplate, CreateTemplateResult, TemplateView } from '../shared/index.js';
+import type {
+  CreateTemplate,
+  CreateTemplateResult,
+  DocumentType,
+  TemplateView,
+} from '../shared/index.js';
 import { prisma } from '../db.js';
 import { HttpError } from '../errors.js';
 import { TEMPLATE_PLACEHOLDERS } from './agreement.service.js';
@@ -6,6 +11,7 @@ import { TEMPLATE_PLACEHOLDERS } from './agreement.service.js';
 type Row = {
   id: string;
   name: string;
+  documentType?: DocumentType;
   version: number;
   active: boolean;
   createdAt: Date;
@@ -14,24 +20,32 @@ type Row = {
 const view = (t: Row): TemplateView => ({
   id: t.id,
   name: t.name,
+  documentType: t.documentType ?? 'AGREEMENT',
   version: t.version,
   active: t.active,
   createdAt: t.createdAt.toISOString(),
   ...(t.bodyHtml !== undefined && { bodyHtml: t.bodyHtml }),
 });
 
-export function listActiveTemplates() {
+export function listActiveTemplates(documentType?: DocumentType) {
   return prisma.agreementTemplate.findMany({
-    where: { active: true },
-    select: { id: true, name: true, version: true },
+    where: { active: true, ...(documentType && { documentType }) },
+    select: { id: true, name: true, documentType: true, version: true },
     orderBy: [{ name: 'asc' }, { version: 'desc' }],
   });
 }
 
 export async function listAllTemplates(): Promise<TemplateView[]> {
   const rows = await prisma.agreementTemplate.findMany({
-    select: { id: true, name: true, version: true, active: true, createdAt: true },
-    orderBy: [{ name: 'asc' }, { version: 'desc' }],
+    select: {
+      id: true,
+      name: true,
+      documentType: true,
+      version: true,
+      active: true,
+      createdAt: true,
+    },
+    orderBy: [{ documentType: 'asc' }, { name: 'asc' }, { version: 'desc' }],
   });
   return rows.map(view);
 }
@@ -55,6 +69,7 @@ export const unknownPlaceholders = (html: string) => [
  * the previous one, so every agreement keeps pointing at the exact wording it was created from.
  */
 export async function createTemplateVersion(input: CreateTemplate): Promise<CreateTemplateResult> {
+  const documentType: DocumentType = input.documentType ?? 'AGREEMENT';
   const t = await prisma.$transaction(async (tx) => {
     const latest = await tx.agreementTemplate.findFirst({
       where: { name: input.name },
@@ -68,6 +83,7 @@ export async function createTemplateVersion(input: CreateTemplate): Promise<Crea
     return tx.agreementTemplate.create({
       data: {
         name: input.name,
+        documentType,
         bodyHtml: input.bodyHtml,
         version: (latest?.version ?? 0) + 1,
         active: true,

@@ -1,0 +1,105 @@
+<!--
+  Zoltan Global: Customer Satisfaction & Assistance Confirmation Letter (verbatim from CUSTOMER SATISFACTION Letter.docx).
+  Placeholders in {{double braces}} are filled in when a satisfaction letter is created:
+  businessName, customerName, customerPhone, customerEmail, passportNumber, place,
+  packageType, destination, price, currency, notes, agreementId, date, issuedBy.
+  The 9 acknowledgement statements are confirmed on screen before signing
+  (wording in server/src/shared/legal.ts → satisfactionDeclarations); the confirmation,
+  signature and all verification details are added as the last page when signed.
+-->
+<h1 style="text-align: center">CUSTOMER SATISFACTION &amp; ASSISTANCE CONFIRMATION LETTER</h1>
+
+<p><strong>Date:</strong> {{date}}</p>
+
+<p>
+  <strong>To,</strong><br />
+  <strong>Zoltan Global</strong>
+</p>
+
+<p style="margin-top: 10pt">
+  I, <strong>{{customerName}}</strong>, hereby confirm that I have reviewed my application and the
+  supporting documents carefully and have received the necessary guidance and assistance regarding
+  the application process.
+</p>
+
+<p style="margin-top: 8pt">I understand and acknowledge the following:</p>
+
+<ol>
+  <li>
+    <strong>Application &amp; Document Review:</strong> I have reviewed my application and
+    supporting documents carefully. To the best of my knowledge, all information provided is
+    accurate and complete. If any changes, corrections, clarifications, or additional documents are
+    required before submission, I understand that these must be addressed accordingly.
+  </li>
+  <li>
+    <strong>Additional Documents:</strong> I understand that the Embassy, Consulate, immigration
+    authority, or any other relevant authority may request additional documents, information,
+    clarification, or updated documents at any stage of the application process. I agree to provide
+    such documents or information whenever required.
+  </li>
+  <li>
+    <strong>Final Review Before Submission:</strong> I understand that I should ensure that all
+    required information and documents are properly reviewed and finalized before the application is
+    submitted. Any necessary changes or additions should be completed before submission wherever
+    possible.
+  </li>
+  <li>
+    <strong>Embassy Decision:</strong> I fully understand that the final decision regarding my
+    application is solely at the discretion of the Embassy, Consulate, immigration authority, or
+    other competent authority. No individual or agency can guarantee the outcome of the application.
+  </li>
+  <li>
+    <strong>No Guarantee of Approval:</strong> I acknowledge that the review, guidance, and
+    assistance provided in relation to my application do not constitute a guarantee of visa
+    approval, application approval, or any particular outcome. The final decision rests entirely
+    with the concerned authority.
+  </li>
+  <li>
+    <strong>Decision &amp; Updates:</strong> Once the application has been submitted and the final
+    decision is made and received from the Embassy or relevant authority, I understand that I will
+    be updated accordingly.
+  </li>
+  <li>
+    <strong>Processing Time:</strong> I understand that the processing time is determined by the
+    Embassy or relevant authority and may vary depending on the circumstances of the application.
+    Any delay caused by the Embassy, Consulate, immigration authority, or other external
+    circumstances is beyond the control of the parties assisting with the application.
+  </li>
+  <li>
+    <strong>Applicant's Responsibility:</strong> I agree to provide any additional information,
+    documents, explanations, or clarifications that may be required and understand that timely
+    cooperation is important for the processing of my application.
+  </li>
+  <li>
+    <strong>Acknowledgement:</strong> I confirm that I have reviewed the application and supporting
+    documents and have been informed of the above conditions. I understand that the final outcome is
+    determined solely by the concerned authority and that no guarantee of approval has been provided.
+  </li>
+</ol>
+
+<table style="width: 100%; margin-top: 16pt; border-collapse: collapse; font-size: 10.5pt">
+  <tr>
+    <td style="padding: 5pt; border: 1px solid #ccc; width: 35%"><strong>Customer Name</strong></td>
+    <td style="padding: 5pt; border: 1px solid #ccc">{{customerName}}</td>
+  </tr>
+  <tr>
+    <td style="padding: 5pt; border: 1px solid #ccc"><strong>Passport / ID Number</strong></td>
+    <td style="padding: 5pt; border: 1px solid #ccc">{{passportNumber}}</td>
+  </tr>
+  <tr>
+    <td style="padding: 5pt; border: 1px solid #ccc"><strong>Contact Number</strong></td>
+    <td style="padding: 5pt; border: 1px solid #ccc">{{customerPhone}}</td>
+  </tr>
+  <tr>
+    <td style="padding: 5pt; border: 1px solid #ccc"><strong>Signature</strong></td>
+    <td style="padding: 5pt; border: 1px solid #ccc">Signed electronically (last page)</td>
+  </tr>
+  <tr>
+    <td style="padding: 5pt; border: 1px solid #ccc"><strong>Place</strong></td>
+    <td style="padding: 5pt; border: 1px solid #ccc">{{place}}</td>
+  </tr>
+  <tr>
+    <td style="padding: 5pt; border: 1px solid #ccc"><strong>Date</strong></td>
+    <td style="padding: 5pt; border: 1px solid #ccc">{{date}}</td>
+  </tr>
+</table>

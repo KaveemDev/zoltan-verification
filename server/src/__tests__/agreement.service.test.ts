@@ -14,7 +14,8 @@ vi.mock('../services/storage.service.js', async (orig) => ({
 const sendEmail = vi.fn();
 vi.mock('../messaging/index.js', () => ({ getEmail: () => ({ name: 'test', send: sendEmail }) }));
 
-const { attachOriginalPdf, createAgreement } = await import('../services/agreement.service.js');
+const { attachOriginalPdf, createAgreement, createSatisfactionLetter } =
+  await import('../services/agreement.service.js');
 
 const input = {
   customerName: 'Asha <b>Rao</b>',
@@ -139,5 +140,75 @@ describe('attachOriginalPdf (step 2)', () => {
     expect(types(id)).toEqual(['CREATED', 'MESSAGE_FAILED']);
     expect(res.status).toBe('DRAFT');
     expect(row(id).originalPdfKey).toBe(`agreements/${id}/original.pdf`);
+  });
+});
+
+describe('createSatisfactionLetter', () => {
+  beforeEach(() => {
+    db.agreementTemplate.rows.push({
+      id: 't-sat',
+      name: 'Customer Satisfaction Letter',
+      documentType: 'SATISFACTION_LETTER',
+      version: 1,
+      active: true,
+      bodyHtml:
+        '<p>{{customerName}} {{passportNumber}} {{place}} {{customerPhone}} {{agreementId}}</p>',
+    });
+  });
+
+  it('rejects unsigned or purged parent agreements and satisfaction-letter parents', async () => {
+    const { id: openId } = await createAgreement(input, 'u1');
+    await expect(
+      createSatisfactionLetter(openId, { customerEmail: 'asha@example.com' }, 'u1'),
+    ).rejects.toMatchObject({ status: 409, code: 'NOT_SIGNED' });
+
+    await db.agreement.update({ where: { id: openId }, data: { status: 'SIGNED' } });
+    const sat = await createSatisfactionLetter(
+      openId,
+      { customerEmail: 'new@example.com', passportNumber: 'Z1234567', place: 'Kochi' },
+      'u1',
+    );
+    expect(sat.html).toContain('Z1234567');
+    expect(sat.html).toContain('Kochi');
+    expect(sat.footer).toBe(`Test Travel · Satisfaction Letter ${sat.id}`);
+    expect(row(sat.id)).toMatchObject({
+      documentType: 'SATISFACTION_LETTER',
+      parentAgreementId: openId,
+      customerEmail: 'new@example.com',
+      passportNumber: 'Z1234567',
+      place: 'Kochi',
+      status: 'DRAFT',
+    });
+
+    await db.agreement.update({ where: { id: sat.id }, data: { status: 'SIGNED' } });
+    await expect(
+      createSatisfactionLetter(sat.id, { customerEmail: 'asha@example.com' }, 'u1'),
+    ).rejects.toMatchObject({ status: 400, code: 'INVALID_PARENT' });
+  });
+
+  it('emails satisfaction-letter copy when its PDF is uploaded', async () => {
+    sendEmail.mockResolvedValue({ messageId: 'm2' });
+    const { id: parentId } = await createAgreement(input, 'u1');
+    await db.agreement.update({ where: { id: parentId }, data: { status: 'SIGNED' } });
+
+    const sat = await createSatisfactionLetter(
+      parentId,
+      { customerEmail: 'asha@example.com' },
+      'u1',
+    );
+    const res = await attachOriginalPdf(sat.id, await realPdf(), 'u1', { ip: '1.1.1.1' });
+    expect(res.status).toBe('SENT');
+    expect(res.documentType).toBe('SATISFACTION_LETTER');
+    expect(res.parentAgreementId).toBe(parentId);
+    const msg = sendEmail.mock.calls[0]![0];
+    expect(msg.subject).toContain('Customer Satisfaction Letter');
+    expect(msg.text).toContain('Customer Satisfaction & Assistance Confirmation Letter');
+  });
+
+  it('rejects using a satisfaction-letter template for a regular agreement', async () => {
+    await expect(createAgreement({ ...input, templateId: 't-sat' }, 'u1')).rejects.toMatchObject({
+      status: 400,
+      code: 'TEMPLATE_TYPE_MISMATCH',
+    });
   });
 });

@@ -25,7 +25,8 @@ export function videoUrl(a: Agreement) {
 export function pdfUrl(a: Agreement, which: 'original' | 'signed', download: boolean) {
   const key = which === 'signed' ? a.signedPdfKey : a.originalPdfKey;
   if (!key) throw new HttpError(404, which === 'signed' ? 'Not signed yet' : 'No PDF', 'NOT_FOUND');
-  const name = download ? `agreement-${a.id}-${which}.pdf` : undefined;
+  const prefix = a.documentType === 'SATISFACTION_LETTER' ? 'satisfaction-letter' : 'agreement';
+  const name = download ? `${prefix}-${a.id}-${which}.pdf` : undefined;
   return fileUrl(presignGet(key, URL_TTL_SEC, 'application/pdf', name));
 }
 
@@ -78,9 +79,13 @@ export async function streamEvidenceBundle(
     businessName: env.BUSINESS_NAME,
     agreement: {
       id: a.id,
+      documentType: a.documentType ?? 'AGREEMENT',
+      parentAgreementId: a.parentAgreementId ?? null,
       customerName: a.customerName,
       customerPhone: a.customerPhone,
       customerEmail: a.customerEmail,
+      passportNumber: a.passportNumber ?? null,
+      place: a.place ?? null,
       packageType: a.packageType,
       customService: a.customService ?? null,
       destination: a.destination,

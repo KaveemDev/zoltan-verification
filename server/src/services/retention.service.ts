@@ -12,6 +12,8 @@ export async function listRetentionDue(): Promise<RetentionItem[]> {
   });
   return rows.map((a) => ({
     id: a.id,
+    documentType: a.documentType ?? 'AGREEMENT',
+    parentAgreementId: a.parentAgreementId ?? null,
     customerName: a.customerName,
     customerPhone: a.customerPhone,
     packageType: a.packageType,
@@ -67,6 +69,8 @@ export async function purgeAgreement(
         customerName: '[deleted]',
         customerPhone: '',
         customerEmail: null,
+        passportNumber: null,
+        place: null,
         customService: null,
         notes: null,
         signingTokenHash: null,

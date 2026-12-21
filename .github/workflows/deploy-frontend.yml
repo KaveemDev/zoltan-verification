@@ -39,7 +39,7 @@ jobs:
 
       - name: Write .env.production from repository variables
         run: |
-          printf 'VITE_API_URL=%s\nVITE_STORAGE_ORIGIN=%s\nVITE_DEMO=%s\n' "${{ vars.API_ORIGIN }}" "${{ vars.STORAGE_ORIGIN }}" "${{ vars.DEMO }}" > .env.production
+          printf 'VITE_API_URL=%s\nVITE_STORAGE_ORIGIN=%s\nVITE_DEMO=%s\n' "${{ vars.API_ORIGIN || 'https://api-sign.zoltanvisa.com' }}" "${{ vars.STORAGE_ORIGIN }}" "${{ vars.DEMO }}" > .env.production
 
       - run: npm ci
       - run: npm test

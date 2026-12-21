@@ -76,7 +76,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 
 export function NewAgreementPage() {
   const navigate = useNavigate();
-  const templates = useTemplates();
+  const templates = useTemplates('AGREEMENT');
   const create = useCreateAgreement();
   const [demoLink, setDemoLink] = useState<string>();
   const {

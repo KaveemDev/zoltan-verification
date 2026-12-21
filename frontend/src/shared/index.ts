@@ -21,6 +21,9 @@ export type AgreementStatus = z.infer<typeof AgreementStatus>;
 export const PackageType = z.enum(['VISA', 'TRAVEL', 'BOTH', 'OTHER']);
 export type PackageType = z.infer<typeof PackageType>;
 
+export const DocumentType = z.enum(['AGREEMENT', 'SATISFACTION_LETTER']);
+export type DocumentType = z.infer<typeof DocumentType>;
+
 export function formatPackageLabel(
   packageType: PackageType,
   customService?: string | null,
@@ -119,9 +122,20 @@ export interface AgreementDraft {
   footer: string;
 }
 
+export const createSatisfactionLetterSchema = z.object({
+  customerEmail: z.string().trim().toLowerCase().email('Enter a valid email'),
+  passportNumber: z.string().trim().max(80).optional(),
+  place: z.string().trim().max(120).optional(),
+  templateId: z.string().min(1).optional(),
+  notes: z.string().trim().max(2000).optional(),
+});
+export type CreateSatisfactionLetterInput = z.input<typeof createSatisfactionLetterSchema>;
+export type CreateSatisfactionLetter = z.output<typeof createSatisfactionLetterSchema>;
+
 export const listAgreementsQuery = z.object({
   q: z.string().trim().max(100).optional(),
   status: AgreementStatus.optional(),
+  documentType: DocumentType.optional(),
   packageType: PackageType.optional(),
   /** Created on or after this date (YYYY-MM-DD, IST). */
   from: z.iso.date().optional(),
@@ -132,8 +146,19 @@ export const listAgreementsQuery = z.object({
 });
 export type ListAgreementsQuery = z.input<typeof listAgreementsQuery>;
 
+export interface FollowUpLetterSummary {
+  id: string;
+  status: AgreementStatus;
+  createdAt: string;
+  signedAt: string | null;
+  passportNumber: string | null;
+  place: string | null;
+}
+
 export interface AgreementListItem {
   id: string;
+  documentType: DocumentType;
+  parentAgreementId: string | null;
   customerName: string;
   customerPhone: string;
   packageType: PackageType;
@@ -144,6 +169,7 @@ export interface AgreementListItem {
   tokenExpiresAt: string | null;
   signedCopySentAt: string | null;
   signedCopyOpenedAt: string | null;
+  latestSatisfactionLetter?: FollowUpLetterSummary | null;
 }
 
 export interface Paginated<T> {
@@ -156,6 +182,7 @@ export interface Paginated<T> {
 export interface TemplateSummary {
   id: string;
   name: string;
+  documentType: DocumentType;
   version: number;
 }
 
@@ -194,6 +221,7 @@ export type DeviceInfo = z.infer<typeof deviceInfoSchema>;
 export type CodeChannel = 'sms' | 'email' | 'both';
 
 export interface PublicAgreementInfo {
+  documentType: DocumentType;
   businessName: string;
   customerName: string;
   /** Where the one-time code goes: SMS, email, or both. */
@@ -221,16 +249,20 @@ export interface OtpVerifyResult {
 }
 
 export interface SigningDocument {
+  documentType: DocumentType;
   pdfUrl: string;
   packageType: PackageType;
   customService: string | null;
   destination: string;
   price: string;
   currency: string;
+  passportNumber: string | null;
+  place: string | null;
   progress: { viewed: boolean; recordingConsented: boolean; videoRecorded: boolean };
 }
 
 export interface SignedCopyView {
+  documentType: DocumentType;
   businessName: string;
   customerName: string;
   agreementId: string;
@@ -264,10 +296,22 @@ export const completeSigningSchema = z.object({
     .max(400_000)
     .regex(/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/, 'Draw your signature'),
   agreed: z.literal(true, { error: 'Please confirm you agree' }),
-  /** One `true` per Client Declaration statement: every one must be ticked. */
+  /** Optional Passport / ID Number confirmed by customer on satisfaction letters. */
+  passportNumber: z.string().trim().max(80).optional(),
+  /** Optional Place confirmed by customer on satisfaction letters. */
+  place: z.string().trim().max(120).optional(),
+  /**
+   * One `true` per declaration statement: every one must be ticked.
+   * Exact count (10 for agreements, 9 for satisfaction letters) is also enforced server-side.
+   */
   declarations: z
     .array(z.literal(true, { error: 'Please tick every declaration' }))
-    .length(LEGAL_TEXT.declarations.length, 'Please tick every declaration'),
+    .refine(
+      (arr) =>
+        arr.length === LEGAL_TEXT.declarations.length ||
+        arr.length === LEGAL_TEXT.satisfactionDeclarations.length,
+      'Please tick every declaration',
+    ),
   legalTextVersion: z.string().max(40),
 });
 export type CompleteSigning = z.infer<typeof completeSigningSchema>;
@@ -328,6 +372,8 @@ export interface AuditEventView {
 
 export interface AgreementDetail extends AgreementListItem {
   customerEmail: string | null;
+  passportNumber: string | null;
+  place: string | null;
   price: string;
   currency: string;
   notes: string | null;
@@ -344,6 +390,7 @@ export interface AgreementDetail extends AgreementListItem {
   videoSha256: string | null;
   videoMimeType: string | null;
   videoDurationSec: number | null;
+  followUpLetters: FollowUpLetterSummary[];
   events: AuditEventView[];
 }
 
@@ -413,9 +460,10 @@ export interface UserView {
 
 export const createTemplateSchema = z.object({
   name: z.string().trim().min(3).max(100),
+  documentType: DocumentType.default('AGREEMENT'),
   bodyHtml: z.string().min(20).max(200_000),
 });
-export type CreateTemplate = z.infer<typeof createTemplateSchema>;
+export type CreateTemplate = z.input<typeof createTemplateSchema>;
 
 export const updateTemplateSchema = z.object({ active: z.boolean() });
 

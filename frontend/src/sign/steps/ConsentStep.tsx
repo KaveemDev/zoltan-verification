@@ -2,7 +2,13 @@ import { useState } from 'react';
 import { copy } from '../copy';
 import { Card, ErrorText, PrimaryButton } from '../ui';
 
-export function ConsentStep({ onDone }: { onDone: () => Promise<void> }) {
+export function ConsentStep({
+  isSatisfaction = false,
+  onDone,
+}: {
+  isSatisfaction?: boolean;
+  onDone: () => Promise<void>;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -20,7 +26,9 @@ export function ConsentStep({ onDone }: { onDone: () => Promise<void> }) {
   return (
     <Card>
       <h1 className="text-2xl font-semibold">{copy.consent.title}</h1>
-      <p className="text-lg leading-relaxed">{copy.consent.ask}</p>
+      <p className="text-lg leading-relaxed">
+        {isSatisfaction ? copy.consent.satisfactionAsk : copy.consent.ask}
+      </p>
       <ErrorText>{error}</ErrorText>
       <PrimaryButton onClick={next} disabled={busy}>
         {copy.common.continue}
