@@ -9,9 +9,11 @@ const createSatisfactionLetter = vi.fn(async () => ({
   footer: 'sf',
 }));
 const attachOriginalPdf = vi.fn(async () => ({ id: 'a1', status: 'SENT' }));
+const getAgreementDraft = vi.fn(async () => ({ id: 'a1', html: '<p>draft</p>', footer: 'f' }));
 vi.mock('../services/agreement.service.js', () => ({
   createAgreement,
   createSatisfactionLetter,
+  getAgreementDraft,
   attachOriginalPdf,
   listAgreements: vi.fn(async (q: unknown) => ({ items: [], total: 0, ...(q as object) })),
   listActiveTemplates: vi.fn(async () => []),
@@ -68,6 +70,12 @@ describe('agreements routes', () => {
       }),
       'u1',
     );
+  });
+
+  it('returns draft HTML for a missing-PDF recovery', async () => {
+    const res = await request(app).get('/api/v1/agreements/a1/draft').set(auth).expect(200);
+    expect(res.body).toEqual({ id: 'a1', html: '<p>draft</p>', footer: 'f' });
+    expect(getAgreementDraft).toHaveBeenCalledWith('a1');
   });
 
   it('passes the uploaded PDF bytes through, with CSRF required', async () => {

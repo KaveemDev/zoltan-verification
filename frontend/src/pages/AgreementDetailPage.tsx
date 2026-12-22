@@ -18,6 +18,7 @@ import {
   useAgreementActions,
   useCreateSatisfactionLetter,
   useTemplates,
+  useUploadMissingPdf,
 } from '../lib/agreements';
 import { Avatar, btn, btnDanger, btnPrimary, Card, ConfirmDialog, Icon, input, label } from './admin/ui';
 
@@ -287,16 +288,24 @@ function Documents({ a }: { a: AgreementDetail }) {
         <p className="font-semibold">{title}</p>
         <p className="truncate text-xs text-slate-500">{meta}</p>
       </div>
-      <button className={btn} onClick={view(which)}>
-        View
-      </button>
-      <button
-        className={`${btn} px-2.5`}
-        onClick={download(which)}
-        aria-label={`Download ${title.toLowerCase()}`}
-      >
-        <Icon name="download" size={16} />
-      </button>
+      {which === 'original' && !a.originalPdfSha256 ? (
+        <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+          Not uploaded
+        </span>
+      ) : (
+        <>
+          <button className={btn} onClick={view(which)}>
+            View
+          </button>
+          <button
+            className={`${btn} px-2.5`}
+            onClick={download(which)}
+            aria-label={`Download ${title.toLowerCase()}`}
+          >
+            <Icon name="download" size={16} />
+          </button>
+        </>
+      )}
     </div>
   );
 
@@ -491,56 +500,77 @@ function Timeline({ events }: { events: AuditEventView[] }) {
 
 function Actions({ a }: { a: AgreementDetail }) {
   const { cancel, extend, resend } = useAgreementActions(a.id);
+  const uploadPdf = useUploadMissingPdf(a.id);
   const { data: me } = useMe();
   const [hours, setHours] = useState(72);
   const [asking, setAsking] = useState<'resend' | 'cancel' | null>(null);
   const open = a.status !== 'SIGNED' && a.status !== 'CANCELLED';
-  const busy = cancel.isPending || extend.isPending || resend.isPending;
-  const err = cancel.error ?? extend.error ?? resend.error;
+  const missingPdf = !a.originalPdfSha256;
+  const busy = cancel.isPending || extend.isPending || resend.isPending || uploadPdf.isPending;
+  const err = cancel.error ?? extend.error ?? resend.error ?? uploadPdf.error;
 
   if (!open || a.purgedAt) return null;
   return (
     <Card title="Signing link">
       <div className="space-y-3">
-        {a.tokenExpiresAt && (
-          <p className="flex items-center gap-2 rounded-[10px] bg-orange-50 p-3 text-sm text-orange-900">
-            <Icon name="clock" />
-            Expires {ist(a.tokenExpiresAt)}
-          </p>
+        {missingPdf ? (
+          <>
+            <p className="rounded-[10px] bg-amber-50 p-3 text-sm text-amber-900">
+              The PDF for this draft was never uploaded, so the signing link hasn&apos;t been sent
+              yet.
+            </p>
+            <button
+              className={`${btnPrimary} h-10 w-full`}
+              disabled={busy}
+              onClick={() => uploadPdf.mutate()}
+            >
+              <Icon name="send" size={17} />
+              {uploadPdf.isPending ? 'Generating PDF & sending…' : 'Generate PDF & send link'}
+            </button>
+          </>
+        ) : (
+          <>
+            {a.tokenExpiresAt && (
+              <p className="flex items-center gap-2 rounded-[10px] bg-orange-50 p-3 text-sm text-orange-900">
+                <Icon name="clock" />
+                Expires {ist(a.tokenExpiresAt)}
+              </p>
+            )}
+            <button
+              className={`${btnPrimary} h-10 w-full`}
+              disabled={busy}
+              onClick={() => setAsking('resend')}
+            >
+              <Icon name="send" size={17} />
+              Resend link by email
+            </button>
+            {resend.data && !resend.data.sent && (
+              <p role="alert" className="text-sm text-red-700">
+                The new link was created but sending failed. See the timeline.
+              </p>
+            )}
+            <div className="flex gap-2">
+              <label htmlFor="extend-hours" className="sr-only">
+                Extend by
+              </label>
+              <select
+                id="extend-hours"
+                value={hours}
+                onChange={(e) => setHours(Number(e.target.value))}
+                className="min-w-0 flex-1 rounded-[10px] border border-slate-300 bg-white px-2 py-2 text-sm"
+              >
+                {[24, 48, 72, 168].map((h) => (
+                  <option key={h} value={h}>
+                    {h / 24} day{h > 24 ? 's' : ''}
+                  </option>
+                ))}
+              </select>
+              <button className={btn} disabled={busy} onClick={() => extend.mutate(hours)}>
+                Extend expiry
+              </button>
+            </div>
+          </>
         )}
-        <button
-          className={`${btnPrimary} h-10 w-full`}
-          disabled={busy}
-          onClick={() => setAsking('resend')}
-        >
-          <Icon name="send" size={17} />
-          Resend link by email
-        </button>
-        {resend.data && !resend.data.sent && (
-          <p role="alert" className="text-sm text-red-700">
-            The new link was created but sending failed. See the timeline.
-          </p>
-        )}
-        <div className="flex gap-2">
-          <label htmlFor="extend-hours" className="sr-only">
-            Extend by
-          </label>
-          <select
-            id="extend-hours"
-            value={hours}
-            onChange={(e) => setHours(Number(e.target.value))}
-            className="min-w-0 flex-1 rounded-[10px] border border-slate-300 bg-white px-2 py-2 text-sm"
-          >
-            {[24, 48, 72, 168].map((h) => (
-              <option key={h} value={h}>
-                {h / 24} day{h > 24 ? 's' : ''}
-              </option>
-            ))}
-          </select>
-          <button className={btn} disabled={busy} onClick={() => extend.mutate(hours)}>
-            Extend expiry
-          </button>
-        </div>
         {me?.role === 'ADMIN' && (
           <button
             className={`${btnDanger} w-full`}

@@ -18,6 +18,7 @@ import {
   createSatisfactionLetter,
   extendExpiry,
   getAgreementDetail,
+  getAgreementDraft,
   getAgreementOrThrow,
   listAgreements,
   resendLink,
@@ -46,6 +47,10 @@ agreementsRouter.post('/', async (req, res) => {
 agreementsRouter.post('/:id/satisfaction-letter', async (req, res) => {
   const input = createSatisfactionLetterSchema.parse(req.body);
   res.status(201).json(await createSatisfactionLetter(id(req.params), input, req.user!.sub));
+});
+
+agreementsRouter.get('/:id/draft', async (req, res) => {
+  res.json(await getAgreementDraft(id(req.params)));
 });
 
 // Step 2: the browser uploads that PDF (raw bytes); the server stores it, then emails the link.

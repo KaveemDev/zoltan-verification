@@ -289,6 +289,59 @@ export async function createSatisfactionLetter(
   return { id, html, footer: `${env.BUSINESS_NAME} · Satisfaction Letter ${id}` };
 }
 
+const draftFooter = (id: string, documentType?: DocumentType | null) =>
+  documentType === 'SATISFACTION_LETTER'
+    ? `${env.BUSINESS_NAME} · Satisfaction Letter ${id}`
+    : `${env.BUSINESS_NAME} · Agreement ${id}`;
+
+const formatPrice = (price: number | string | { toFixed: (n: number) => string }) =>
+  Number(typeof price === 'object' && price !== null && 'toFixed' in price ? price.toFixed(2) : price).toLocaleString(
+    'en-IN',
+    {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    },
+  );
+
+/**
+ * Rebuilds the draft HTML/footer for an agreement or satisfaction letter whose PDF upload failed.
+ * Only works while the row is still in DRAFT with no PDF attached.
+ */
+export async function getAgreementDraft(id: string): Promise<AgreementDraft> {
+  const a = await getAgreementOrThrow(id);
+  if (a.purgedAt) throw new HttpError(409, 'This agreement was purged.', 'PURGED');
+  if (a.originalPdfKey || a.status !== 'DRAFT') {
+    throw new HttpError(409, 'This agreement already has its PDF.', 'PDF_EXISTS');
+  }
+  const template = await prisma.agreementTemplate.findUnique({
+    where: { id: a.templateId },
+  });
+  if (!template) throw new HttpError(404, 'Template not found', 'TEMPLATE_NOT_FOUND');
+  const issuedBy =
+    (await prisma.user.findUnique({ where: { id: a.createdById }, select: { name: true } }))
+      ?.name ?? '';
+  const isSatisfaction = a.documentType === 'SATISFACTION_LETTER';
+  const html = fillTemplate(template.bodyHtml, {
+    businessName: env.BUSINESS_NAME,
+    customerName: a.customerName,
+    customerPhone: a.customerPhone,
+    customerEmail: a.customerEmail ?? '',
+    ...(isSatisfaction && {
+      passportNumber: a.passportNumber ?? '—',
+      place: a.place ?? '—',
+    }),
+    packageType: formatPackageLabel(a.packageType, a.customService, 'title'),
+    destination: a.destination,
+    price: formatPrice(a.price),
+    currency: a.currency,
+    notes: a.notes || 'None',
+    agreementId: a.id,
+    date: istDate(a.createdAt),
+    issuedBy,
+  });
+  return { id: a.id, html, footer: draftFooter(a.id, a.documentType) };
+}
+
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
 /**

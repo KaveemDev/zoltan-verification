@@ -211,4 +211,28 @@ describe('createSatisfactionLetter', () => {
       code: 'TEMPLATE_TYPE_MISMATCH',
     });
   });
+
+  it('rebuilds draft HTML for a satisfaction letter without a PDF and rejects after upload', async () => {
+    const { getAgreementDraft } = await import('../services/agreement.service.js');
+    sendEmail.mockResolvedValue({ messageId: 'm3' });
+    const { id: parentId } = await createAgreement(input, 'u1');
+    await db.agreement.update({ where: { id: parentId }, data: { status: 'SIGNED' } });
+
+    const sat = await createSatisfactionLetter(
+      parentId,
+      { customerEmail: 'asha@example.com', passportNumber: 'Z999', place: 'Delhi' },
+      'u1',
+    );
+    const rebuilt = await getAgreementDraft(sat.id);
+    expect(rebuilt.id).toBe(sat.id);
+    expect(rebuilt.html).toContain('Z999');
+    expect(rebuilt.html).toContain('Delhi');
+    expect(rebuilt.footer).toBe(`Test Travel · Satisfaction Letter ${sat.id}`);
+
+    await attachOriginalPdf(sat.id, await realPdf(), 'u1', { ip: '1.1.1.1' });
+    await expect(getAgreementDraft(sat.id)).rejects.toMatchObject({
+      status: 409,
+      code: 'PDF_EXISTS',
+    });
+  });
 });

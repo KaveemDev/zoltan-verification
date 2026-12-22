@@ -99,6 +99,25 @@ export function useAgreement(id: string) {
   });
 }
 
+/** Recovers a draft whose PDF upload failed: fetches its HTML, builds the PDF, and uploads it. */
+export function useUploadMissingPdf(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const draft = await api<AgreementDraft>(`/agreements/${id}/draft`);
+      const pdf = await buildAgreementPdf(draft.html, draft.footer);
+      return api<AgreementListItem>(`/agreements/${id}/original-pdf`, {
+        method: 'POST',
+        raw: new Blob([pdf as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }),
+      });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['agreement', id] });
+      qc.invalidateQueries({ queryKey: ['agreements'] });
+    },
+  });
+}
+
 /** Staff actions on one agreement; each refreshes the detail and the list. */
 export function useAgreementActions(id: string) {
   const qc = useQueryClient();
