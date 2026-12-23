@@ -15,6 +15,8 @@ export async function buildAgreementPdf(html: string, footer: string): Promise<U
   pdfMake.addVirtualFileSystem(vfs);
 
   const content = htmlToPdfmake(html, {
+    // pdfmake only bundles Roboto in vfs_fonts; ignore inline font-family (e.g. Arial) from saved HTML.
+    ignoreStyles: ['font-family'],
     defaultStyles: {
       h1: { fontSize: 17, bold: true, marginBottom: 10 },
       h2: { fontSize: 12.5, bold: true, marginTop: 10, marginBottom: 4 },
